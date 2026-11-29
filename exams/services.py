@@ -289,8 +289,11 @@ def start_attempt(exam, student, now=None):
                     retake.used = True
                 retake.save(update_fields=["uses", "used", "used_at"])
     except IntegrityError:  # double tap on START: return the attempt that won
-        return Attempt.objects.filter(exam=exam, student=student).order_by("-attempt_no").first()
-    return attempt
+        won = Attempt.objects.filter(exam=exam, student=student).order_by("-attempt_no").first()
+        if won is None or (last and won.attempt_no == last.attempt_no):
+            raise
+        return won
+
 
 
 # ---------------------------------------------------------------- taking
