@@ -291,9 +291,9 @@ def start_attempt(exam, student, now=None):
     except IntegrityError:  # double tap on START: return the attempt that won
         won = Attempt.objects.filter(exam=exam, student=student).order_by("-attempt_no").first()
         if won is None or (last and won.attempt_no == last.attempt_no):
-            raise
+            raise  # nothing was created: this is a real database error, not a double tap, so let it show in the log instead of hiding it
         return won
-
+    return attempt
 
 
 # ---------------------------------------------------------------- taking
