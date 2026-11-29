@@ -191,9 +191,41 @@ def recompute_exam_results(exam):
 
 # ---------------------------------------------------------------- starting
 
-def pending_retake(exam, student):
-    """The oldest retake permission this student has not used yet, or None."""
-    return ExamGrant.objects.filter(exam=exam, student=student, kind=ExamGrant.RETAKE, used=False).order_by("created_at", "pk").first()
+def _unexpired(qs, now):
+    return qs.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+
+
+def _open_now(qs, now):
+    """Permissions whose conditions allow a start right now: opened, and not expired."""
+    return _unexpired(qs.filter(Q(available_from__isnull=True) | Q(available_from__lte=now)), now)
+
+
+def active_retakes(exam, now=None):
+    """Retake permissions of this exam that are still waiting to be used (not used up, not taken back, not expired), even ones that open later."""
+    return _unexpired(ExamGrant.objects.filter(exam=exam, kind=ExamGrant.RETAKE, used=False), now or timezone.now())
+
+
+def pending_retake(exam, student, now=None):
+    """The oldest retake permission this student may use RIGHT NOW (opened, not expired, not used up, not taken back), or None."""
+    qs = ExamGrant.objects.filter(exam=exam, student=student, kind=ExamGrant.RETAKE, used=False)
+    return _open_now(qs, now or timezone.now()).order_by("created_at", "pk").first()
+
+
+def retake_exam_ids(student, exams, now=None):
+    """Which of `exams` this student may start now through a retake permission."""
+    qs = ExamGrant.objects.filter(student=student, kind=ExamGrant.RETAKE, used=False, exam__in=exams)
+    return set(_open_now(qs, now or timezone.now()).values_list("exam_id", flat=True))
+
+
+def retake_hint(exam, student, now):
+    """When a student has a retake permission she cannot use yet (or any more), say why in plain words: (message, code). Otherwise None."""
+    qs = ExamGrant.objects.filter(exam=exam, student=student, kind=ExamGrant.RETAKE, used=False)
+    later = _unexpired(qs.filter(available_from__gt=now), now).order_by("available_from").first()
+    if later:
+        return f"Your retake opens on {fmt_when(timezone.localtime(later.available_from))}. Please come back then.", "retake_not_open"
+    if qs.filter(expires_at__lte=now).exists():
+        return "Your retake permission has expired. Please contact your teacher.", "retake_expired"
+    return None
 
 
 def start_attempt(exam, student, now=None):
@@ -209,25 +241,32 @@ def start_attempt(exam, student, now=None):
 
     # An unused retake grant is the administrator's permission to sit (again). It covers a student who finished or ran out of
     # time AND a student who never started and missed the late-entry window: she then gets the full duration (below).
-    retake = pending_retake(exam, student)
+    retake = pending_retake(exam, student, now)
     if last:
         if not retake:
+            hint = retake_hint(exam, student, now)  # a permission that opens later, or has expired, is explained instead of a plain "no"
+            if hint:
+                raise ExamError(hint[0], 403, hint[1])
             raise ExamError("You have already taken this exam. Only an administrator can allow a retake.", 409, "already_taken")
     else:
         if now < exam.start_at:
             raise ExamError("This exam has not started yet.", 403, "too_early")  # permission never lets anyone in before the start
         if not retake and now > exam.start_at + timedelta(minutes=late_entry_minutes(exam)):
+            hint = retake_hint(exam, student, now)
+            if hint:
+                raise ExamError(hint[0], 403, hint[1])
             raise ExamError("The late-entry period is over, so you can no longer start. Please contact your teacher.", 403, "too_late")
 
     question_ids = list(exam.questions.filter(voided=False).values_list("pk", flat=True))  # ids only: never load every question's JSON per student
     if not question_ids:
         raise ExamError("This exam has no questions yet.", 409, "empty")
 
-    base = now + timedelta(minutes=exam.duration_minutes)
+    minutes = (retake.duration_minutes if retake and retake.duration_minutes else exam.duration_minutes)  # a retake may set its own length
+    base = now + timedelta(minutes=minutes)
     if not retake:
         base = min(base, exam.end_at)  # a late starter loses time; none is added (EXM-04)
     extra = list(ExamGrant.objects.filter(exam=exam, student=student, kind=ExamGrant.EXTRA_TIME, used=False))
-    deadline = base + timedelta(minutes=sum(g.extra_minutes for g in extra))
+    deadline = base + timedelta(minutes=sum(g.extra_minutes for g in extra) + (retake.extra_minutes if retake else 0))
 
     seed = random.SystemRandom().randrange(1, 2**31)
     order = list(question_ids)
@@ -239,11 +278,18 @@ def start_attempt(exam, student, now=None):
                 exam=exam, student=student, attempt_no=(last.attempt_no + 1 if last else 1),
                 started_at=now, deadline_at=deadline, order=order, seed=seed,
             )
+            # Permissions are spent in the same transaction as the attempt, so a failed start never uses one up.
+            for g in extra:
+                g.used, g.used_at = True, now
+                g.save(update_fields=["used", "used_at"])
+            if retake:
+                retake.uses += 1
+                retake.used_at = now
+                if retake.uses >= max(1, retake.attempts_allowed):  # a permission may cover several sittings
+                    retake.used = True
+                retake.save(update_fields=["uses", "used", "used_at"])
     except IntegrityError:  # double tap on START: return the attempt that won
         return Attempt.objects.filter(exam=exam, student=student).order_by("-attempt_no").first()
-    for g in extra + ([retake] if retake else []):
-        g.used = True
-        g.save(update_fields=["used"])
     return attempt
 
 

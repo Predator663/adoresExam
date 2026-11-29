@@ -21,7 +21,7 @@ export function useMessages(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     load();
-    const i = setInterval(load, 20_000);
+    const i = setInterval(load, 60_000);  // 60 s: during an exam the location report says at once when a message arrives (amani:messages)
     const vis = () => { if (document.visibilityState === "visible") load(); };
     window.addEventListener("amani:messages", load);
     document.addEventListener("visibilitychange", vis);

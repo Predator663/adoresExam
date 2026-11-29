@@ -43,9 +43,11 @@ def notify_i18n(users, kind, title_key, body_key, params, key="", data=None, pus
         groups[lang if lang in LANGS else "en"].append(uid)
     sent = 0
     for lang, group in groups.items():
-        p = {k: v for k, v in params.items() if k != "when_dt"}
+        p = {k: v for k, v in params.items() if k not in ("when_dt", "until_dt")}
         if params.get("when_dt") is not None:
             p["when"] = fmt_when(timezone.localtime(params["when_dt"]), lang)
+        if params.get("until_dt") is not None:  # a second moment in the same message ("between {when} and {until}")
+            p["until"] = fmt_when(timezone.localtime(params["until_dt"]), lang)
         sent += notify(group, kind, t(title_key, lang, **p), t(body_key, lang, **p), key=key, data=data, push=push)
     return sent
 

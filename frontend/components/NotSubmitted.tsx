@@ -203,6 +203,7 @@ export default function NotSubmitted() {
               <div className="ns-bulk no-print" role="region" aria-label="Actions for the selected students">
                 <b>{sel.length} selected</b>
                 <button type="button" className="btn primary" onClick={() => open("grant")}>Allow to sit</button>
+                {exam && <a className="btn" href={`/staff/retakes/?exam=${exam}`}>More options…</a>}
                 {allowedN > 0 && <button type="button" className="btn" onClick={() => open("revoke")}>Take back permission ({allowedN})</button>}
                 <button type="button" className="btn ghost" onClick={() => setSel([])}>Clear</button>
               </div>

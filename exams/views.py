@@ -24,7 +24,7 @@ from questions import shares
 from questions.models import Question
 from questions.views import QuestionSerializer
 from proctoring import services as proctoring
-from . import corrections, myresults, services
+from . import corrections, grants, myresults, services
 from .sections import SECTION_ORDER, letters, qtype_rank
 from . import timing
 from .models import Answer, Attempt, AttemptEvent, BuilderDraft, Exam, ExamGrant, ExamQuestion, Result, SavedQuestion
@@ -44,7 +44,7 @@ def _err(e):
 def _exam_card(exam, student, now, retake=None):
     last = exam.attempts.filter(student=student).order_by("-attempt_no").first()
     if retake is None:
-        retake = services.pending_retake(exam, student) is not None  # an administrator has allowed her to sit this exam
+        retake = services.pending_retake(exam, student, now) is not None  # an administrator has allowed her to sit this exam (and it is open and not expired)
     if last and last.status == Attempt.IN_PROGRESS:
         state = "in_progress"
     elif last:
@@ -75,8 +75,7 @@ def student_exams(request):
     for e in exams:
         if e.status != Exam.PUBLISHED:
             services.sync_exam(e, now)
-    allowed = set(ExamGrant.objects.filter(student=request.user, kind=ExamGrant.RETAKE, used=False, exam__in=exams)
-                  .values_list("exam_id", flat=True))  # an exam she was allowed to sit stays on her list however old it is
+    allowed = services.retake_exam_ids(request.user, exams, now)  # an exam she may sit now through a retake permission stays on her list however old it is
     writing = set(Attempt.objects.filter(student=request.user, status=Attempt.IN_PROGRESS, exam__in=exams).values_list("exam_id", flat=True))
     exams = [e for e in exams if e.end_at and (e.end_at > now - timedelta(days=1) or e.pk in allowed or e.pk in writing)]  # a late sitting in progress must never vanish
     exams.sort(key=lambda e: e.start_at)
@@ -139,9 +138,6 @@ def student_start(request, exam_id):
         attempt = services.start_attempt(exam, request.user)
     except ExamError as e:
         return _err(e)
-    dev = proctoring.spoof.clean_device(request.data.get("device"))
-    if dev and attempt.status == Attempt.IN_PROGRESS and not attempt.device_id:
-        Attempt.objects.filter(pk=attempt.pk, device_id="").update(device_id=dev, device_seen_at=timezone.now())
     if proctoring.enabled():
         proctoring.record_acceptance(request.user, exam)
         if fix:
@@ -150,12 +146,7 @@ def student_start(request, exam_id):
 
 
 def _own_attempt(request, attempt_id):
-    a = get_object_or_404(Attempt.objects.select_related("exam", "student"), pk=attempt_id, student=request.user)
-    if a.status == Attempt.IN_PROGRESS:  # "the exam browser is still here": at most one tiny UPDATE per 30 s per student
-        now = timezone.now()
-        if not a.device_seen_at or (now - a.device_seen_at).total_seconds() > 30:
-            Attempt.objects.filter(pk=a.pk).update(device_seen_at=now)
-    return a
+    return get_object_or_404(Attempt.objects.select_related("exam", "student"), pk=attempt_id, student=request.user)
 
 
 @api_view(["GET"])
@@ -423,7 +414,6 @@ class ExamSerializer(serializers.ModelSerializer):
     class_names = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
     submitted_by_name = serializers.SerializerMethodField()
-    returned_by_name = serializers.SerializerMethodField()
     awaiting_scheduling = serializers.SerializerMethodField()
 
     class Meta:
@@ -432,10 +422,8 @@ class ExamSerializer(serializers.ModelSerializer):
                   "pass_mark_percent", "rules_text", "shuffle_questions", "shuffle_options", "allow_skip",
                   "late_entry_minutes", "time_warnings", "partial_marks", "negative_marking", "negative_fraction", "allow_review",
                   "status", "question_count", "total_marks", "subject_name", "class_names", "created_at", "created_by",
-                  "created_by_name", "submitted_at", "submitted_by", "submitted_by_name", "awaiting_scheduling",
-                  "returned_at", "returned_by_name", "return_reason"]
-        read_only_fields = ["status", "created_at", "created_by", "submitted_at", "submitted_by", "allow_review",
-                            "returned_at", "return_reason"]  # allow_review has its own admin switch (review-switch)
+                  "created_by_name", "submitted_at", "submitted_by", "submitted_by_name", "awaiting_scheduling"]
+        read_only_fields = ["status", "created_at", "created_by", "submitted_at", "submitted_by", "allow_review"]  # allow_review has its own admin switch (review-switch)
 
     def get_question_count(self, o):
         return o.questions.filter(voided=False).count()
@@ -448,9 +436,6 @@ class ExamSerializer(serializers.ModelSerializer):
 
     def get_submitted_by_name(self, o):
         return _person(o.submitted_by)
-
-    def get_returned_by_name(self, o):
-        return _person(o.returned_by) if o.returned_at else ""
 
     def get_awaiting_scheduling(self, o):
         """A teacher's draft that an administrator has not scheduled yet."""
@@ -504,27 +489,6 @@ def _calendar_download(request, exams, audience, with_classes):
     if kind == "ics":
         return _download(cx.ics(meta, events), "text/calendar; charset=utf-8", f"{name}.ics")
     return _download(cx.pdf(meta, events, now.date()), "application/pdf", f"{name}.pdf")
-
-
-RETURN_REASON_MAX = 1000
-
-
-@api_view(["GET"])
-@permission_classes([IsStaffUser])
-def returned_exams_active(request):
-    """The papers an administrator sent back to this teacher that she has not closed the pop-up for (newest first)."""
-    rows = (Exam.objects.filter(returned_to=request.user, returned_at__isnull=False, return_seen_at__isnull=True, submitted_at__isnull=True,
-                                status=Exam.DRAFT).select_related("returned_by").order_by("-returned_at")[:5])
-    return Response({"items": [{"id": e.pk, "title": e.title, "reason": e.return_reason, "returned_at": e.returned_at,
-                                "returned_by": _person(e.returned_by)} for e in rows]})
-
-
-@api_view(["POST"])
-@permission_classes([IsStaffUser])
-def returned_exam_dismiss(request, exam_id):
-    """The teacher closed the pop-up. The reason stays on the exam until she submits it again."""
-    Exam.objects.filter(pk=exam_id, returned_to=request.user, return_seen_at__isnull=True).update(return_seen_at=timezone.now())
-    return Response({"ok": True})
 
 
 class ExamViewSet(viewsets.ModelViewSet):
@@ -608,45 +572,9 @@ class ExamViewSet(viewsets.ModelViewSet):
         if not exam.questions.filter(voided=False).exists():
             raise ValidationError({"detail": "Save the paper with at least one question before submitting."})
         exam.submitted_at, exam.submitted_by = timezone.now(), request.user
-        exam.returned_at = exam.returned_by = exam.returned_to = exam.return_seen_at = None  # handed in again: the old return is answered
-        exam.return_reason = ""
-        exam.save(update_fields=["submitted_at", "submitted_by", "returned_at", "returned_by", "returned_to", "return_reason", "return_seen_at"])
+        exam.save(update_fields=["submitted_at", "submitted_by"])
         audit(request.user, "exam.submit", exam.pk, title=exam.title)
         return Response({"submitted_at": exam.submitted_at, "submitted_by_name": _person(request.user)})
-
-    @action(detail=True, methods=["post"], url_path="send-back")
-    def send_back(self, request, pk=None):
-        """An administrator returns a submitted paper to the teacher who handed it in, with a reason (needed). The exam becomes an
-        ordinary draft again that the teacher can edit and submit once more; she gets a pop-up with the reason and a bell notification."""
-        if not request.user.is_admin_role:
-            raise PermissionDenied()
-        reason = str(request.data.get("reason") or "").strip()
-        if len(reason) < 5:
-            raise ValidationError({"reason": "Tell the teacher what to correct (at least a few words)."})
-        if len(reason) > RETURN_REASON_MAX:
-            raise ValidationError({"reason": f"Please keep the reason under {RETURN_REASON_MAX} characters."})
-        with transaction.atomic():
-            exam = Exam.objects.select_for_update().get(pk=self.get_object().pk)
-            services.sync_exam(exam)
-            exam.refresh_from_db()
-            if exam.status != Exam.DRAFT or exam.submitted_at is None:
-                raise ValidationError({"detail": "Only a paper that a teacher has submitted and that is not scheduled yet can be sent back."})
-            teacher = exam.submitted_by or exam.created_by
-            if teacher is None:
-                raise ValidationError({"detail": "This paper has no teacher to send it back to."})
-            now = timezone.now()
-            exam.returned_at, exam.returned_by, exam.returned_to = now, request.user, teacher
-            exam.return_reason, exam.return_seen_at = reason, None
-            exam.submitted_at, exam.submitted_by = None, None
-            exam.save(update_fields=["returned_at", "returned_by", "returned_to", "return_reason", "return_seen_at", "submitted_at", "submitted_by"])
-        audit(request.user, "exam.send_back", exam.pk, title=exam.title, teacher=teacher.pk, reason=reason[:300])
-        try:
-            from notifications.services import notify
-            notify([teacher], "exam_returned", f"Exam sent back: {exam.title}"[:160], reason[:300],
-                   key=f"exam_returned:{exam.pk}:{int(now.timestamp())}", data={"exam_id": exam.pk})
-        except Exception:
-            logging.getLogger(__name__).exception("could not notify the teacher about a returned exam")
-        return Response({"ok": True, "returned_to": _person(teacher)})
 
     @action(detail=True, methods=["post"])
     def duplicate(self, request, pk=None):
@@ -972,6 +900,9 @@ class ExamViewSet(viewsets.ModelViewSet):
         kind, reason = request.data.get("kind"), (request.data.get("reason") or "").strip()
         if kind not in (ExamGrant.EXTRA_TIME, ExamGrant.RETAKE) or not reason:
             raise ValidationError({"detail": "Choose extra_time or retake, and give a reason."})
+        if kind == ExamGrant.RETAKE:  # one student: same rules as everybody else (never two permissions, she is told, audited)
+            r = grants.issue(exam, {"student_ids": [student.pk]}, {"kind": kind, "reason": reason}, request.user)
+            return Response({"ok": True, "granted": r["granted"], "already_allowed": r["already_allowed"]})
         minutes = int(request.data.get("extra_minutes", 0)) if kind == ExamGrant.EXTRA_TIME else 0
         if kind == ExamGrant.EXTRA_TIME and not 1 <= minutes <= 240:
             raise ValidationError({"extra_minutes": "Extra time must be between 1 and 240 minutes."})
@@ -1014,7 +945,7 @@ class ExamViewSet(viewsets.ModelViewSet):
             if exam.status == Exam.DRAFT or not exam.start_at:
                 raise ValidationError({"detail": "That exam has not been scheduled yet."})
             students = list(services.eligible_students(exam).filter(pk__in=ids))
-            have = set(ExamGrant.objects.filter(exam=exam, kind=ExamGrant.RETAKE, used=False, student__in=students).values_list("student_id", flat=True))
+            have = set(services.active_retakes(exam, now).filter(student__in=students).values_list("student_id", flat=True))
             latest = {}
             for a in exam.attempts.filter(student__in=students).order_by("attempt_no"):
                 latest[a.student_id] = a.status
@@ -1041,13 +972,31 @@ class ExamViewSet(viewsets.ModelViewSet):
         """Take back retake permissions that were not used yet (a wrong click). A student who already started keeps her attempt."""
         exam = self.get_object()
         ids = self._student_ids(request.data.get("student_ids"), MAX_RETAKE_BATCH)
-        with transaction.atomic():
-            qs = ExamGrant.objects.select_for_update().filter(exam=exam, kind=ExamGrant.RETAKE, used=False, student_id__in=ids)
-            who = list(qs.values_list("student__username", flat=True))
-            qs.delete()
-            if who:
-                audit(request.user, "exam.grant.retake.revoke", exam.pk, count=len(who), usernames=who[:MAX_RETAKE_BATCH])
-        return Response({"ok": True, "revoked": len(who)})
+        n = grants.revoke(exam, request.user, student_ids=ids, kind=ExamGrant.RETAKE, action="exam.grant.retake.revoke")
+        return Response({"ok": True, "revoked": n})
+
+    # ---- the Retake & extra time screen (/staff/retakes/): everything below is exams/grants.py
+    @action(detail=True, methods=["get"], permission_classes=[IsAdminRole], url_path="grants")
+    def grants_list(self, request, pk=None):
+        """Who holds a retake or extra time for this exam, with status (active / scheduled / expired / used / revoked)."""
+        return Response(grants.listing(self.get_object(), request.query_params))
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminRole], url_path="grants/preview")
+    def grants_preview(self, request, pk=None):
+        """What giving it would do (who matches, who already has one, who is still writing). Writes nothing. Body: who{}, plus the conditions."""
+        return Response(grants.preview(self.get_object(), request.data.get("who"), request.data, request.user))
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminRole], url_path="grants/issue")
+    def grants_issue(self, request, pk=None):
+        """Give a retake or extra time with conditions. Body: who{student_ids|class_ids|outcomes|below_percent|everyone}, kind, reason,
+        available_from, expires_at, duration_minutes, extra_minutes, attempts_allowed, on_existing (skip|replace), notify."""
+        return Response(grants.issue(self.get_object(), request.data.get("who"), request.data, request.user))
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminRole], url_path="grants/revoke")
+    def grants_revoke(self, request, pk=None):
+        """Take back permissions not used yet. Body: grant_ids (the rows ticked on the screen)."""
+        ids = self._student_ids(request.data.get("grant_ids"), 2000)  # same checks as a list of students: a non-empty list of numbers
+        return Response({"ok": True, "revoked": grants.revoke(self.get_object(), request.user, grant_ids=ids)})
 
     @action(detail=True, methods=["post"], permission_classes=[IsAdminRole], url_path="end-attempt")
     def end_attempt(self, request, pk=None):
@@ -1103,10 +1052,35 @@ class ExamViewSet(viewsets.ModelViewSet):
         cache = {}
         board = [_monitor_exam(e, request.user, now, online, cache) for e in exams]
         board.sort(key=lambda d: (d["status"] != Exam.LIVE, d["status"] != Exam.SCHEDULED, -d["start_at_ts"]))
-        return Response({"server_time": now.isoformat(), "exams": board,
-                         "totals": {"live_exams": sum(1 for d in board if d["status"] == Exam.LIVE),
-                                    "writing": sum(d["in_progress"] for d in board),
-                                    "submitted": sum(d["submitted"] for d in board)}})
+        totals = {"live_exams": sum(1 for d in board if d["status"] == Exam.LIVE),
+                  "writing": sum(d["in_progress"] for d in board),
+                  "submitted": sum(d["submitted"] for d in board)}
+        # Send only what changed: the screen says which version of each exam it already holds (?known=12:ab12cd34,15:...),
+        # and an exam whose version is the same comes back as a few bytes instead of every student again.
+        known = {}
+        for part in (request.query_params.get("known") or "").split(","):
+            k, _, v = part.partition(":")
+            if k.isdigit() and v:
+                known[int(k)] = v
+        out = []
+        for d in board:
+            h = _board_version(d)
+            if known.get(d["exam_id"]) == h:
+                out.append({"exam_id": d["exam_id"], "hash": h, "unchanged": True})
+            else:
+                d["hash"] = h
+                out.append(d)
+        return Response({"server_time": now.isoformat(), "exams": out, "totals": totals})
+
+
+def _board_version(d):
+    """A short fingerprint of one exam on the monitor board. The clock-driven numbers (server_time, seconds_left) are left out,
+    because the screen counts those down itself; everything else (who is writing, online, locked, submitted) changes the fingerprint."""
+    import hashlib, json as _json
+    slim = {k: v for k, v in d.items() if k != "server_time"}
+    if "in_progress_students" in slim:
+        slim["in_progress_students"] = [{k: v for k, v in r.items() if k != "seconds_left"} for r in slim["in_progress_students"]]
+    return hashlib.md5(_json.dumps(slim, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def _ts(obj, *names):
@@ -1197,6 +1171,7 @@ def _monitor_exam(exam, user, now, online, cache=None):
     data["leave_lock"] = {"enabled": bool(leave_cfg.leave_lock_enabled), "limit": int(leave_cfg.leave_lock_limit)}
     data["in_progress_students"] = sorted((row(a, {
         "seconds_left": max(0, int((a.deadline_at - now).total_seconds())),
+        "deadline_ts": int(a.deadline_at.timestamp()),  # part of the version fingerprint: extra time or a changed deadline must reach the screen
         "online": a.student_id in online,
         "attempt_id": a.pk, "leaves_used": max(0, left_now.get(a.pk, 0) - a.leaves_forgiven),
         "locked": bool(a.screen_lock), "lock_reason": a.screen_lock or ""}) for a in live), key=lambda r: (r["class"], r["name"]))

@@ -23,14 +23,40 @@ def config(request):
                      "report_every_seconds": 6, "alert_meters": services.threshold()})
 
 
+def _heartbeat(request):
+    """She counts as online (same cache key as POST /api/presence/) and her "last seen" moves on, at most one write a minute.
+    Her device details are NOT rewritten: a location report carries none, and they were saved by her earlier presence calls."""
+    try:
+        from datetime import timedelta
+        from django.core.cache import cache
+        from django.db.models import Case, F, When
+        from django.utils import timezone
+        from core.models import Presence
+        from core.presence import NEW_SESSION_AFTER, record
+        from core.views import ONLINE_WINDOW_SECONDS, _heartbeat_key
+        now = timezone.now()
+        cache.set(_heartbeat_key(request.user.pk), now.timestamp(), ONLINE_WINDOW_SECONDS + 30)
+        if not cache.add(f"presence:loc:{request.user.pk}", 1, 55):
+            return
+        gone = now - NEW_SESSION_AFTER
+        if not Presence.objects.filter(user=request.user).update(session_start=Case(When(last_seen__lt=gone, then=now), default=F("session_start")), last_seen=now):
+            record(request)  # first sight of this person: create the row (details stay empty until a normal presence call fills them)
+    except Exception:  # presence must never break a position report
+        import logging
+        logging.getLogger(__name__).exception("heartbeat from location report failed")
+
+
 @api_view(["POST"])
 @permission_classes([IsStudent])
 def report_location(request, attempt_id):
     """The phone reports where it is. Positions of students who are not in an exam attempt are never accepted."""
     attempt = get_object_or_404(Attempt.objects.select_related("exam", "student"), pk=attempt_id, student=request.user)
+    _heartbeat(request)  # this report IS the "app is open" signal: the phone sends no separate presence call during an exam
+    from notifications.models import AdminMessage
     if not services.enabled():  # no position checks, but a lock for leaving the screen (or set by hand) must still reach the phone
         reason = services.lock_reason(attempt.exam_id, request.user.pk)
-        return Response({"ok": True, "enabled": False, "locked": reason is not None, "lock_reason": reason or ""})
+        return Response({"ok": True, "enabled": False, "locked": reason is not None, "lock_reason": reason or "",
+                         "messages": AdminMessage.objects.filter(recipient=request.user, dismissed_at__isnull=True).count()})
     if attempt.status != Attempt.IN_PROGRESS:
         return Response({"detail": "This exam attempt is finished.", "code": "finished"}, status=409)
     fix = services.parse_fix(request.data)
@@ -47,7 +73,6 @@ def report_location(request, attempt_id):
     motion_moving = isinstance(sensors, dict) and sensors.get("motion") == "moving"
     services.ingest(attempt, fix, speed=num("speed"), heading=num("heading"), sensors=sensors, motion_moving=motion_moving, **services.client_info(request))
     reason = services.lock_reason(attempt.exam_id, request.user.pk)
-    from notifications.models import AdminMessage
     unseen = AdminMessage.objects.filter(recipient=request.user, dismissed_at__isnull=True).count()  # the exam screen then shows the banner at once
     return Response({"ok": True, "locked": reason is not None, "lock_reason": reason or "", "messages": unseen})
 

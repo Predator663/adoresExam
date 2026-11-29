@@ -77,6 +77,7 @@ LEGACY_SCHOOL_SCHEMA = os.environ.get("LEGACY_SCHOOL_SCHEMA", "")
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.gzip.GZipMiddleware",  # compresses JSON replies (the monitor, lists, results): roughly 5-10x smaller on the phone; replies under 200 bytes are left alone
     "core.middleware.SecurityHeadersMiddleware",  # nosniff, CSP for the JSON API, permissions policy
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",

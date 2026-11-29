@@ -123,7 +123,7 @@ def collect(request):
             "index": lambda s: (s.index_number or "~", s.pk)}
     shown.sort(key=keys[sort], reverse=(direction == "desc"))
 
-    allowed = set(ExamGrant.objects.filter(exam=exam, kind=ExamGrant.RETAKE, used=False).values_list("student_id", flat=True))  # permission given, not used yet
+    allowed = set(services.active_retakes(exam, now).values_list("student_id", flat=True))  # permission given, not used yet (and not expired)
     with_parents = p.get("parents") in ("1", "true", "yes")
     guardians = _guardians([s.pk for s in shown]) if with_parents else {}
     rows = []

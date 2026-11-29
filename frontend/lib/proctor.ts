@@ -140,6 +140,11 @@ export async function readSensors(): Promise<Sensors> {
   return s;
 }
 
+/** True while an exam attempt is running on this phone. Its position report doubles as the "app is open" signal, so the separate presence calls stay quiet. */
+let proctoring = false, lastReport = 0;
+/** Quiet only while reports are really arriving (one in the last 45 s). If location is off or the report fails, the normal presence calls carry on, so she never shows as offline. */
+export const isProctoring = () => proctoring && Date.now() - lastReport < 45_000;
+
 export type ProctorState = "starting" | "ok" | "denied" | "lost";
 
 /** While an exam attempt is running: send the position every few seconds, and tell the page when location is switched off. */
@@ -160,7 +165,7 @@ export function useProctor(attemptId: number | null, every = 6000) {
       const fix = await getFix(10000);
       fails.current = 0; setState("ok"); setAccuracy(Math.round(fix.accuracy));
       const sensors = await readSensors();
-      try { const r = await api<{ locked?: boolean; lock_reason?: string; messages?: number }>(`/attempts/${attemptId}/location/`, { body: { ...fix, sensors, device: deviceId() } }); setLocked(!!r?.locked); setLockReason(r?.locked ? r?.lock_reason || "close" : "");
+      try { const r = await api<{ locked?: boolean; lock_reason?: string; messages?: number }>(`/attempts/${attemptId}/location/`, { body: { ...fix, sensors, device: deviceId() } }); lastReport = Date.now(); setLocked(!!r?.locked); setLockReason(r?.locked ? r?.lock_reason || "close" : "");
         const m = r?.messages ?? 0;
         if (m > lastMsgs.current) window.dispatchEvent(new Event("amani:messages"));  // a message from the school arrived: show its banner now
         lastMsgs.current = m; }
@@ -175,6 +180,7 @@ export function useProctor(attemptId: number | null, every = 6000) {
 
   useEffect(() => {
     if (!attemptId) return;
+    proctoring = true;
     stop.current = false; fails.current = 0; setState("starting");
     startMotion().catch(() => {});  // works on Android / already-granted iOS; otherwise motion stays "unknown", which is fine
     startWatch();  // continuous readings, averaged by getFix
@@ -183,7 +189,7 @@ export function useProctor(attemptId: number | null, every = 6000) {
     const iv = setInterval(tick, every);
     const vis = () => { if (!document.hidden) tick(); };
     document.addEventListener("visibilitychange", vis);
-    return () => { stop.current = true; stopWatch(); clearTimeout(first); clearInterval(iv); document.removeEventListener("visibilitychange", vis); };
+    return () => { proctoring = false; stop.current = true; stopWatch(); clearTimeout(first); clearInterval(iv); document.removeEventListener("visibilitychange", vis); };
   }, [attemptId, every, tick]);
 
   /** `locked`: an administrator has to unlock this exam because the student sits too close to another one. The next report overrides `markLocked`. */

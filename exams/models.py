@@ -35,14 +35,6 @@ class Exam(models.Model):
     submitted_at = models.DateTimeField(null=True, blank=True, db_index=True)
     submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                      related_name="+")
-    # An administrator can send a submitted paper back to the teacher who handed it in, with a reason. The exam is then an ordinary
-    # draft again (submitted_at is cleared). The reason shows to the teacher as a pop-up until she closes it (return_seen_at) and stays
-    # on the exam until she submits it again, which clears all five.
-    returned_at = models.DateTimeField(null=True, blank=True)
-    returned_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
-    returned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="returned_exams")
-    return_reason = models.TextField(blank=True, default="")
-    return_seen_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["start_at"]
@@ -111,8 +103,6 @@ class Attempt(models.Model):
     status = models.CharField(max_length=14, default=IN_PROGRESS)
     started_at = models.DateTimeField()
     deadline_at = models.DateTimeField()  # BR-03: the server owns the clock
-    device_id = models.CharField(max_length=64, blank=True, default="")  # the browser that is writing this attempt (see proctoring.services.login_blocked)
-    device_seen_at = models.DateTimeField(null=True, blank=True)  # last time that browser talked to the attempt
     submitted_at = models.DateTimeField(null=True, blank=True)
     order = models.JSONField(default=list)  # ExamQuestion ids in this student's order
     current_index = models.PositiveIntegerField(default=0)
@@ -181,8 +171,17 @@ class ExamGrant(models.Model):
     extra_minutes = models.PositiveIntegerField(default=0)
     reason = models.CharField(max_length=300)
     granted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
-    used = models.BooleanField(default=False)
+    used = models.BooleanField(default=False)  # also True once taken back (revoked_at is then set), so "used=False" always means "can still be used"
     created_at = models.DateTimeField(auto_now_add=True)
+    # Conditions of a retake (exams/grants.py). All optional: a grant with none of them behaves exactly as it always did.
+    available_from = models.DateTimeField(null=True, blank=True)  # cannot be started before this moment
+    expires_at = models.DateTimeField(null=True, blank=True)  # cannot be started after this moment (a sitting already started is never cut short)
+    duration_minutes = models.PositiveIntegerField(null=True, blank=True)  # length of this sitting; empty = the exam's own duration
+    attempts_allowed = models.PositiveSmallIntegerField(default=1)  # how many sittings this one permission covers
+    uses = models.PositiveSmallIntegerField(default=0)  # sittings already started with it
+    used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
 
 class AttemptEvent(models.Model):

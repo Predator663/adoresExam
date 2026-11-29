@@ -20,7 +20,7 @@ type Stu = {
   ended_by_admin?: boolean; end_reason?: string;
 };
 type ExamRow = {
-  exam_id: number; title: string; subject: string; status: string; classes: string[];
+  exam_id: number; hash?: string; unchanged?: boolean; title: string; subject: string; status: string; classes: string[];
   start_at: string; end_at: string; duration_minutes: number; eligible: number; in_progress: number;
   submitted: number; not_started: number; total_questions: number; full?: number; partial?: number;
   in_progress_students?: Stu[]; submitted_students?: Stu[]; not_started_students?: Stu[];
@@ -30,7 +30,8 @@ type ExamRow = {
 type Board = { server_time: string; exams: ExamRow[]; totals: { live_exams: number; writing: number; submitted: number } };
 type Kind = "w" | "s" | "n";
 
-const POLL_MS = 6000;
+const POLL_MS = 6000;        // tab in front
+const POLL_HIDDEN_MS = 12000; // tab in the background: slower, but alerts still arrive
 
 /* one shared 1-second clock; only the tiny cells that show time subscribe to it */
 const subs = new Set<() => void>();
@@ -330,13 +331,30 @@ export default function LiveBoard({ admin: adminProp }: { admin?: boolean }) {
   const lastAlerts = useRef<number | null>(null);
   const liveIds = useRef<Set<number> | null>(null);
   const busy = useRef(false);
+  const heldRef = useRef<{ board: Board; days: number; at: number } | null>(null);
 
   const load = useCallback(async () => {
-    if (busy.current || document.hidden) return;
+    if (busy.current) return;
     busy.current = true;
     try {
-      const b = (await api(`/exams/monitor-board/?days=${days}`)) as Board;
-      setBoard(b); setErr(""); setFetchedAt(Math.floor(Date.now() / 1000));
+      // Say which version of each exam we already hold: the server answers "unchanged" for those, a few bytes instead of every student.
+      const held = heldRef.current;
+      const known = held && held.days === days ? held.board.exams.filter((x) => x.hash).map((x) => `${x.exam_id}:${x.hash}`).join(",") : "";
+      const got = (await api(`/exams/monitor-board/?days=${days}${known ? `&known=${known}` : ""}`)) as Board;
+      const nowSec = Math.floor(Date.now() / 1000);
+      let b = got;
+      if (held && held.days === days) {
+        const was = new Map(held.board.exams.map((x) => [x.exam_id, x]));
+        const gone = Math.max(0, nowSec - held.at);  // seconds since the copy we hold: its countdowns have moved on by that much
+        b = { ...got, exams: got.exams.map((x): ExamRow => {
+          if (!x.unchanged) return x;
+          const old = was.get(x.exam_id);
+          if (!old) return x;
+          return { ...old, in_progress_students: old.in_progress_students?.map((r) => ({ ...r, seconds_left: Math.max(0, (r.seconds_left ?? 0) - gone) })) } as ExamRow;
+        }).filter((x) => !x.unchanged || x.title !== undefined) };
+      }
+      heldRef.current = { board: b, days, at: nowSec };
+      setBoard(b); setErr(""); setFetchedAt(nowSec);
       setOffset(Math.round(Date.parse(b.server_time) / 1000 - Date.now() / 1000));
       const now = new Set(b.exams.filter((x) => x.status === "live").map((x) => x.exam_id));
       const fresh = liveIds.current ? b.exams.find((x) => now.has(x.exam_id) && !liveIds.current!.has(x.exam_id)) : undefined;
@@ -354,10 +372,12 @@ export default function LiveBoard({ admin: adminProp }: { admin?: boolean }) {
 
   useEffect(() => {
     load();
-    const t = setInterval(load, POLL_MS);
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => { load(); t = setTimeout(tick, document.hidden ? POLL_HIDDEN_MS : POLL_MS); };  // re-reads the tab state every round
+    t = setTimeout(tick, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
     const vis = () => { if (!document.hidden) load(); };
     document.addEventListener("visibilitychange", vis);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
+    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", vis); };
   }, [load]);
 
   // The class filter lists every class in the school (from the database, in form/stream order), not only the classes of the exams on the board right now.

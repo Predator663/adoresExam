@@ -11,12 +11,12 @@ import { useAppName } from "@/lib/brand";
 import type { ExamCard } from "@/lib/types";
 import A11yPanel from "./A11yPanel";
 import Footer from "./Footer";
+import { isProctoring } from "@/lib/proctor";
 import Icon from "./Icon";
 import Logo from "./Logo";
 import MessageBanner from "./MessageBanner";
 import { InviteBanner } from "./TournamentInvites";
 import AnnouncementToast from "./AnnouncementToast";
-import ReturnedExamPopup from "./ReturnedExamPopup";
 import ScreenGuard from "./ScreenGuard";
 import { Dropdown, Loading, Modal } from "./ui";
 
@@ -35,7 +35,7 @@ function useOnline(enabled: boolean) {
       } catch { /* offline: keep the last state */ }
     };
     const beat = async () => {
-      if (!live || stop) return;
+      if (!live || stop || isProctoring()) return;  // during her own exam the location report is the heartbeat
       try { const r = await api<{ online: number }>("/presence/", { method: "POST", body: {} }); if (typeof r?.online === "number") setOnline(r.online); } catch { /* ignore */ }
     };
     check().then(beat);
@@ -56,7 +56,7 @@ function usePresence(enabled: boolean, path: string) {
     const hints = (navigator as any).userAgentData;
     const ready = hints?.getHighEntropyValues ? hints.getHighEntropyValues(["model", "platformVersion"]).then((h: any) => { model = h?.model || ""; pv = h?.platformVersion || ""; }).catch(() => {}) : Promise.resolve();
     const beat = async () => {
-      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      if (document.visibilityState === "hidden" || navigator.onLine === false || isProctoring()) return;  // during her own exam the location report is the heartbeat
       try {
         await ready;
         await api("/presence/", { method: "POST", body: {
@@ -183,7 +183,7 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
       { href: "/staff/monitor/", icon: "activity", label: "Live monitor" }, { href: "/staff/analytics/", icon: "chart", label: "Analytics" },
       ...(admin ? [] : [{ href: "/messages/", icon: "mail", label: "Messages" }]) ] },
     ...(admin ? [{ title: "Administration", items: [
-      { href: "/staff/people/", icon: "users", label: "People" }, { href: "/staff/guardians/", icon: "phone", label: "Parents" }, { href: "/staff/messages/", icon: "mail", label: "Messages" }, { href: "/staff/school/", icon: "building", label: "School analytics" }, { href: "/staff/gamification/", icon: "trophy", label: "Gamification" }, { href: "/staff/tournaments/", icon: "zap", label: "Tournaments" }, { href: "/staff/online/", icon: "radar", label: "Who is online" }, { href: "/staff/logins/", icon: "activity", label: "Login activity" }, { href: "/staff/visits/", icon: "eye", label: "Page visits" }, ...(user.role === "super_admin" ? [{ href: "/staff/lockouts/", icon: "lock", label: "Locked accounts" }] : []), { href: "/staff/reports/", icon: "download", label: "Download results" }, { href: "/staff/not-submitted/", icon: "file", label: "Not submitted" }, { href: "/staff/paper/", icon: "file", label: "Home packages" },
+      { href: "/staff/people/", icon: "users", label: "People" }, { href: "/staff/guardians/", icon: "phone", label: "Parents" }, { href: "/staff/messages/", icon: "mail", label: "Messages" }, { href: "/staff/school/", icon: "building", label: "School analytics" }, { href: "/staff/gamification/", icon: "trophy", label: "Gamification" }, { href: "/staff/tournaments/", icon: "zap", label: "Tournaments" }, { href: "/staff/online/", icon: "radar", label: "Who is online" }, { href: "/staff/logins/", icon: "activity", label: "Login activity" }, { href: "/staff/visits/", icon: "eye", label: "Page visits" }, ...(user.role === "super_admin" ? [{ href: "/staff/lockouts/", icon: "lock", label: "Locked accounts" }] : []), { href: "/staff/reports/", icon: "download", label: "Download results" }, { href: "/staff/not-submitted/", icon: "file", label: "Not submitted" }, { href: "/staff/retakes/", icon: "shield", label: "Retake & extra time" }, { href: "/staff/paper/", icon: "file", label: "Home packages" },
       { href: "/staff/audit/", icon: "shield", label: "Audit log" }, { href: "/staff/settings/", icon: "sliders", label: "Settings" } ] }] : []),
     { title: "App", items: [{ href: "/install/", icon: "download", label: "Install the app" }] },
   ];
@@ -199,7 +199,6 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
       <MessageBanner items={msgs.items} onClose={msgs.dismiss} />
       {isStudent && <InviteBanner />}
       {isStudent && <AnnouncementToast />}
-      {user?.role === "teacher" && <ReturnedExamPopup />}
       {isStudent && <ScreenGuard />}
       <a href="#main" className="skip">{t("skip_to_content")}</a>
       {side && (

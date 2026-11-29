@@ -406,10 +406,12 @@ export default function AntiCheat({ exams }: { exams: AcExam[] }) {
   useEffect(() => {
     seen.current = null; setData(null);
     load();
-    const t = setInterval(load, 4000);
+    let t: ReturnType<typeof setTimeout>;  // 10 s with the tab in front (was 4 s), 25 s behind another tab; coming back refreshes at once
+    const tick = () => { load(); t = setTimeout(tick, document.hidden ? 25000 : 10000); };
+    t = setTimeout(tick, document.hidden ? 25000 : 10000);
     const vis = () => { if (!document.hidden) load(); };
     document.addEventListener("visibilitychange", vis);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
+    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", vis); };
   }, [load]);
 
   const review = async (id: number) => { try { await api(`/proctoring/alerts/${id}/ack/`, { body: {} }); load(); } catch (e: any) { setErr(e?.message || "Could not save."); } };
