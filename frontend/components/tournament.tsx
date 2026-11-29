@@ -14,7 +14,7 @@ import type { Question } from "@/lib/types";
 
 const TXT = {
   en: {
-    title: "Tournaments", intro: "Challenge any student, from any class. You both answer the same timed questions whenever you like before the deadline. Beat a higher class for bonus XP, but losing to a lower class costs XP.",
+    more: "Show more", title: "Tournaments", intro: "Challenge any student, from any class. You both answer the same timed questions whenever you like before the deadline. Beat a higher class for bonus XP, but losing to a lower class costs XP.",
     challenge: "Challenge a classmate", won: "Won", lost: "Lost", drawn: "Drawn", played: "Played", invites: "Invitations for you", active: "In play", history: "Finished",
     none: "Nothing here yet.", vs: "vs", expires: "Ends {when}", ago: "ended", left_h: "{n} h left", left_m: "{n} min left", left_d: "{n} days left", over: "Time is up",
     you_play: "Your turn to play", waiting_for: "Waiting for {name} to play", you_done: "You have finished", they_done: "{name} has played", theyre_playing: "{name} has started",
@@ -26,12 +26,12 @@ const TXT = {
     r5: "You must finish before {when}. If your classmate does not, nobody wins.", ready: "Ready?", lock: "Lock in answer", answer_first: "Choose an answer, or wait for the time to run out.", time: "Time left",
     q_of: "Question {x} of {y}", saving: "Sending…", res_won: "You won!", res_lost: "{name} won this one", res_draw: "It is a draw!", res_no: "No result", res_none: "Nobody played in time",
     by_score: "Decided by score", by_time: "Same score, decided by the faster time", no_contest_note: "The tournament ended before both of you finished, so nobody wins.",
-    correct: "correct", total_time: "total time", you: "You", xp_earned: "+{n} XP", no_xp: "No XP (daily tournament limit reached)", badges: "New badges", review: "Question by question", rematch: "Challenge again",
+    correct: "correct", total_time: "total time", you: "You", xp_earned: "+{n} XP", no_xp: "No XP for this one", badges: "New badges", review: "Question by question", rematch: "Challenge again",
     declined: "Declined", cancelled: "Cancelled", s: "s", timed_out: "time out", leave: "Leave? Your clock keeps running.",
   },
   sw: {
     title: "Mashindano", intro: "Mpe changamoto mwanafunzi yeyote wa darasa lolote. Nyote mnajibu maswali yale yale yenye saa, wakati wowote kabla ya muda kuisha. Ukimshinda wa darasa la juu unapata XP ya ziada, ukishindwa na wa darasa la chini unapoteza XP.",
-    challenge: "Mpe changamoto mwenzako", won: "Ushindi", lost: "Kushindwa", drawn: "Sare", played: "Yaliyochezwa", invites: "Mialiko kwako", active: "Yanayoendelea", history: "Yaliyokwisha",
+    more: "Onyesha zaidi", challenge: "Mpe changamoto mwenzako", won: "Ushindi", lost: "Kushindwa", drawn: "Sare", played: "Yaliyochezwa", invites: "Mialiko kwako", active: "Yanayoendelea", history: "Yaliyokwisha",
     none: "Bado hakuna kitu hapa.", vs: "dhidi ya", expires: "Yanaisha {when}", ago: "yaliisha", left_h: "Saa {n} zimebaki", left_m: "Dakika {n} zimebaki", left_d: "Siku {n} zimebaki", over: "Muda umeisha",
     you_play: "Zamu yako kucheza", waiting_for: "Inamsubiri {name} acheze", you_done: "Umemaliza", they_done: "{name} amecheza", theyre_playing: "{name} ameanza",
     play: "Cheza sasa", continue: "Endelea", start: "Anza", decline: "Kataa", cancel: "Ghairi changamoto hii", back: "Rudi", refresh: "Onyesha upya",
@@ -42,7 +42,7 @@ const TXT = {
     r5: "Lazima umalize kabla ya {when}. Mwenzako asipomaliza, hakuna mshindi.", ready: "Uko tayari?", lock: "Thibitisha jibu", answer_first: "Chagua jibu, au subiri muda uishe.", time: "Muda uliobaki",
     q_of: "Swali {x} kati ya {y}", saving: "Inatuma…", res_won: "Umeshinda!", res_lost: "{name} ameshinda hili", res_draw: "Ni sare!", res_no: "Hakuna matokeo", res_none: "Hakuna aliyecheza kwa wakati",
     by_score: "Imeamuliwa kwa alama", by_time: "Alama sawa, imeamuliwa kwa muda mfupi zaidi", no_contest_note: "Mashindano yaliisha kabla hamjamaliza nyote, kwa hiyo hakuna mshindi.",
-    correct: "sahihi", total_time: "muda wote", you: "Wewe", xp_earned: "+XP {n}", no_xp: "Hakuna XP (umefikia kikomo cha mashindano cha leo)", badges: "Beji mpya", review: "Swali kwa swali", rematch: "Mpe changamoto tena",
+    correct: "sahihi", total_time: "muda wote", you: "Wewe", xp_earned: "+XP {n}", no_xp: "Hakuna XP kwa hili", badges: "Beji mpya", review: "Swali kwa swali", rematch: "Mpe changamoto tena",
     declined: "Yamekataliwa", cancelled: "Yamefutwa", s: "s", timed_out: "muda uliisha", leave: "Kutoka? Saa yako inaendelea.",
   },
 };
@@ -238,13 +238,26 @@ export function Hub({ open, pre }: { open: (id: number) => void; pre?: Found | n
   const { d } = useT();
   const { data, error, loading, reload } = useMine<any>("/tournaments/");
   const [creating, setCreating] = useState<boolean>(!!pre), [tab, setTab] = useState<"live" | "done">("live");
+  const [more, setMore] = useState<{ active: Tour[]; history: Tour[] }>({ active: [], history: [] }), [moreBusy, setMoreBusy] = useState(false);
   useEffect(() => { const i = setInterval(reload, 45_000); return () => clearInterval(i); }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
   if (creating) return <Create prefill={pre} close={() => { setCreating(false); reload(); }} done={open} onSent={reload} />;
   if (loading && !data) return <PageSkeleton rows={4} />;
   if (error && !data) return <ErrorNote error={error} retry={reload} />;
   const r = data.record, rate = r.played ? Math.round((r.won / r.played) * 100) : 0;
-  const live: Tour[] = data.active, done: Tour[] = data.history;
+  // The server sends the newest 20 of each list; "Show more" fetches the next 20 and adds them below (nothing is dropped, nothing shown twice).
+  const merge = (first: Tour[], extra: Tour[]) => [...first, ...extra.filter((x) => !first.some((y) => y.id === x.id))];
+  const live: Tour[] = merge(data.active, more.active), done: Tour[] = merge(data.history, more.history);
+  const total: number = tab === "live" ? data.counts?.active ?? live.length : data.counts?.history ?? done.length;
   const shown = tab === "live" ? live : done;
+  const loadMore = async () => {
+    const name = tab === "live" ? "active" : "history";
+    setMoreBusy(true);
+    try {
+      const r = await api<any>(`/tournaments/?only=${name}&${name}_offset=${shown.length}`);
+      setMore((m) => ({ ...m, [name]: [...m[name as "active" | "history"], ...r[name]] }));
+    } catch { /* the button stays; she can press it again */ }
+    setMoreBusy(false);
+  };
   return (
     <>
       <div className="card hero tn-hero">
@@ -255,10 +268,11 @@ export function Hub({ open, pre }: { open: (id: number) => void; pre?: Found | n
       </div>
       <InviteSection onChange={reload} />
       <div className="tn-seg" role="tablist">
-        <button role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>{d.live}{live.length > 0 && <em>{live.length}</em>}</button>
-        <button role="tab" aria-selected={tab === "done"} className={tab === "done" ? "on" : ""} onClick={() => setTab("done")}>{d.finished}{done.length > 0 && <em>{done.length}</em>}</button>
+        <button role="tab" aria-selected={tab === "live"} className={tab === "live" ? "on" : ""} onClick={() => setTab("live")}>{d.live}{(data.counts?.active ?? live.length) > 0 && <em>{data.counts?.active ?? live.length}</em>}</button>
+        <button role="tab" aria-selected={tab === "done"} className={tab === "done" ? "on" : ""} onClick={() => setTab("done")}>{d.finished}{(data.counts?.history ?? done.length) > 0 && <em>{data.counts?.history ?? done.length}</em>}</button>
       </div>
-      {shown.length ? <div className="tn-list" key={tab}>{shown.map((t, i) => <Card key={t.id} t={t} open={open} i={i} />)}</div> : (
+      {shown.length ? <div className="tn-list" key={tab}>{shown.map((t, i) => <Card key={t.id} t={t} open={open} i={i} />)}
+        {shown.length < total && <button className="btn" disabled={moreBusy} onClick={loadMore}>{moreBusy ? "…" : `${d.more} (${total - shown.length})`}</button>}</div> : (
         <div className="card tn-empty"><div className="tn-empty-ico" aria-hidden>🥊</div><h3>{d.empty_title}</h3><p className="muted">{d.empty_sub}</p><button className="btn primary" onClick={() => setCreating(true)}>⚔️ {d.cta}</button></div>
       )}
     </>

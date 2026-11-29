@@ -17,7 +17,7 @@ frontend/components/Shell.tsx, app/notifications/page.tsx, lib/i18n.ts   menu it
 
 How it works
 - A student picks a classmate (same class, not hidden from the leaderboard), a subject, 5/10/15 questions, 15-90 seconds per question and
-  6/24/48/72 hours for it to be finished. The classmate gets a notification. At most 3 waiting at once, one open tournament per pair.
+  6/24/48/72 hours for it to be finished. The classmate gets a notification. No limit on challenges: she may challenge the same classmate again and again, and have any number waiting. Lists are paged (see below).
 - Both get the SAME questions, each in her own order with her own option order. The challenger can play now; the classmate any time
   before the deadline.
 - Timer: kept by the server. The clock starts when a question is first shown; closing the app does not stop it; a late answer (limit + 2.5 s for
@@ -65,3 +65,9 @@ Not built: open challenges to anyone (it is classmate to classmate on purpose), 
   Shown for 14 days, max 5 queued. Admin > Announce lists sent announcements with "Reached" and "Closed by" counts.
   API: GET /api/announcements/active/, POST /api/announcements/<id>/dismiss/ (students). Migration notifications/0003_announcement_dismissal.
   Run: python manage.py migrate_schemas
+
+---- No challenge limit + paging (added) ----
+- Removed: "at most 3 waiting" and "one open tournament per pair". The daily XP limit (5 tournaments a day) is gone too: every finished tournament pays XP.
+- GET /api/tournaments/ pages each list: ?limit=20 (max 50), ?invites_offset= ?active_offset= ?history_offset=, ?only=invites|active|history for one list.
+  The answer has counts {invites, active, history}; the win record counts every finished tournament. The page has "Show more" under each list.
+- Rematch suggestions: one entry per person, found in the database, so many rematches with one classmate cannot hide the others.

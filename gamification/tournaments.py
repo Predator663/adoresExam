@@ -10,7 +10,7 @@ How it works (the rules that keep it fair):
 - It is settled once: when both have finished, or when the deadline passes. Higher score wins; if equal, the faster total time wins
   (a difference under 1 second is a draw). If only one player finished before the deadline it is "no contest": nobody wins, and the
   one who played still gets the small play XP. Declined and cancelled tournaments give no XP.
-- XP: play XP for finishing, plus a bonus for winning or drawing; at most DAILY_XP_CAP tournaments per day pay XP (so it cannot be farmed).
+- XP: play XP for finishing, plus a bonus for winning or drawing. Every finished tournament pays XP: there is no daily limit.
   Badges come from the same badge engine as everything else. No exam mark is ever touched.
 - CLASS STAKES (frozen when declared): each form apart counts as one step, up to 3. Beating a HIGHER form pays +50% win XP per step;
   beating a LOWER form pays less (-25% per step, never below 30%); LOSING to a lower form costs 10 XP per step (never below zero total XP).
@@ -37,8 +37,6 @@ COUNTS, SECONDS, HOURS = (5, 10, 15), (15, 20, 30, 45, 60, 90), (6, 24, 48, 72)
 DEFAULT_COUNT, DEFAULT_SECONDS, DEFAULT_HOURS = 10, 30, 48
 GRACE_MS = 2500          # allowance for a slow network on top of the time limit
 TIE_MS = 1000            # total times closer than this are a draw
-MAX_OPEN_MADE = 3        # tournaments she may have waiting for classmates at once
-DAILY_XP_CAP = 5         # tournaments per day that pay XP
 
 
 def _err(key, status=400, code="error", lang="en", **kw):
@@ -117,18 +115,24 @@ def search(student, q, form=None):
 
 
 def recent_opponents(student, limit=6):
-    """People she played or challenged lately, newest first, so a rematch is one tap."""
-    seen, out, me = set(), [], _form(student)
-    rows = (Tournament.objects.filter(Q(challenger=student) | Q(opponent=student)).select_related("challenger", "opponent", "challenger__school_class", "opponent__school_class")
-            .order_by("-created_at")[:40])
-    for t_ in rows:
-        o = t_.opponent if t_.challenger_id == student.pk else t_.challenger
-        if o.pk in seen or not o.is_active:
+    """People she played or challenged lately, newest first, so a rematch is one tap. One entry per person however many times she met them
+    (the newest meeting of each person is found in the database, so a long run of rematches with one classmate cannot crowd the others out)."""
+    from django.db.models import Max
+    me = _form(student)
+    mine = Tournament.objects.filter(Q(challenger=student) | Q(opponent=student))
+    last = {}
+    for key, col in (("opponent_id", "challenger"), ("challenger_id", "opponent")):
+        for oid, when in mine.filter(**{col: student}).order_by().values_list(key).annotate(m=Max("created_at")):
+            last[oid] = max(when, last.get(oid, when))
+    out = []
+    ids = [oid for oid, _ in sorted(last.items(), key=lambda kv: kv[1], reverse=True)]
+    users = {u.pk: u for u in User.objects.filter(pk__in=ids, is_active=True).select_related("school_class")}
+    profiles = {p.user_id: p for p in Profile.objects.filter(user_id__in=ids)}
+    for oid in ids:
+        o = users.get(oid)
+        p = profiles.get(oid)
+        if not o or (p and p.hide_from_leaderboard):
             continue
-        p = Profile.objects.filter(user=o).first()
-        if p and p.hide_from_leaderboard:
-            continue
-        seen.add(o.pk)
         out.append(_person(o, p or Profile(user=o)) | {"stakes": stakes_for(me, _form(o))})
         if len(out) >= limit:
             break
@@ -172,11 +176,7 @@ def create(student, subject_id, opponent_id, count=DEFAULT_COUNT, seconds=DEFAUL
     if len(pool) < count:
         raise _err("tour.err.few_questions", 400, "few_questions", lang)
     with transaction.atomic():
-        pair = Q(challenger=student, opponent_id=opponent_id) | Q(challenger_id=opponent_id, opponent=student)
-        if Tournament.objects.filter(status=Tournament.OPEN, expires_at__gt=now).filter(pair).exists():
-            raise _err("tour.err.already_open", 409, "already_open", lang)
-        if Tournament.objects.filter(status=Tournament.OPEN, expires_at__gt=now, challenger=student).count() >= MAX_OPEN_MADE:
-            raise _err("tour.err.too_many", 409, "too_many", lang)
+        # No limit on how many she may challenge, nor on challenging the same classmate again and again (each one is its own tournament).
         picks = random.SystemRandom().sample(pool, count)
         tour = Tournament.objects.create(
             challenger=student, opponent_id=opponent_id, subject=subject, question_count=count, seconds_per_question=seconds,
@@ -381,18 +381,16 @@ def _settle(tour, now):
 def _reward(tour, p, winner, outcome, cfg, today, now):
     user, row = p.user, tour.result["players"][str(p.user_id)]
     xp = 0
-    capped = XPEvent.objects.filter(user=user, kind="tournament", created_at__date=today).count() >= DAILY_XP_CAP
-    if not capped:
-        base = f"tournament:{tour.pk}"
-        ev = S.award_xp(user, "tournament", cfg["xp"]["tournament_play"], f"{base}:play", subject=tour.subject.name)
+    base = f"tournament:{tour.pk}"
+    ev = S.award_xp(user, "tournament", cfg["xp"]["tournament_play"], f"{base}:play", subject=tour.subject.name)
+    xp += ev.points if ev else 0
+    if outcome == "win" and winner.user_id == user.pk:
+        pct = (tour.stakes or {}).get(str(user.pk), {}).get("win_pct", 100)
+        ev = S.award_xp(user, "tournament_win", round(cfg["xp"]["tournament_win"] * pct / 100), f"{base}:win", subject=tour.subject.name, pct=pct)
         xp += ev.points if ev else 0
-        if outcome == "win" and winner.user_id == user.pk:
-            pct = (tour.stakes or {}).get(str(user.pk), {}).get("win_pct", 100)
-            ev = S.award_xp(user, "tournament_win", round(cfg["xp"]["tournament_win"] * pct / 100), f"{base}:win", subject=tour.subject.name, pct=pct)
-            xp += ev.points if ev else 0
-        elif outcome == "draw":
-            ev = S.award_xp(user, "tournament_draw", cfg["xp"]["tournament_draw"], f"{base}:draw", subject=tour.subject.name)
-            xp += ev.points if ev else 0
+    elif outcome == "draw":
+        ev = S.award_xp(user, "tournament_draw", cfg["xp"]["tournament_draw"], f"{base}:draw", subject=tour.subject.name)
+        xp += ev.points if ev else 0
     penalty = (tour.stakes or {}).get(str(user.pk), {}).get("penalty", 0)
     if outcome == "win" and winner.user_id != user.pk and penalty > 0:  # lost to a LOWER form: costs XP, but never below zero
         cost = min(penalty, max(0, S.total_xp(user)))
@@ -493,24 +491,50 @@ def detail(tid, viewer, now=None):
     return view(tour, viewer, now)
 
 
-def overview(student, now=None):
+PAGE = 20
+
+
+def _num(v, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(v)))
+    except (TypeError, ValueError):
+        return default
+
+
+def overview(student, now=None, params=None):
+    """Her tournaments in three lists, each paged: invites (waiting for her), active (in play) and history (finished).
+    ?limit=20 (max 50), ?invites_offset= ?active_offset= ?history_offset= for the next page, ?only=invites|active|history to fetch just that list.
+    `counts` says how many there are in all, so the screen knows whether there is more to load. The win record counts every finished tournament, not just the page."""
     now = now or timezone.now()
+    params = params or {}
     settle_due(now, student)
-    rows = list(Tournament.objects.filter(Q(challenger=student) | Q(opponent=student)).select_related("challenger", "opponent", "subject")
-                .prefetch_related("plays").order_by("-created_at")[:80])
-    invites, active, history = [], [], []
-    record = {"played": 0, "won": 0, "drawn": 0, "lost": 0}
-    for tour in rows:
-        v = view(tour, student, now, {p.user_id: p for p in tour.plays.all()})
-        if tour.status == Tournament.OPEN:
-            (invites if v["role"] == "opponent" and v["me"]["status"] == "not_started" else active).append(v)
-        else:
-            history.append(v)
-            if tour.status == Tournament.FINISHED:
-                o = v["result"]["outcome"]
-                record["played"] += 1
-                record["won" if o == "won" else "drawn" if o == "draw" else "lost"] += 1
-    return {"invites": invites, "active": active, "history": history[:20], "record": record}
+    limit = _num(params.get("limit"), PAGE, 1, 50)
+    only = params.get("only") or ""
+    mine = Tournament.objects.filter(Q(challenger=student) | Q(opponent=student))
+    open_qs = mine.filter(status=Tournament.OPEN)
+    inv_qs = open_qs.filter(opponent=student).exclude(plays__user=student)
+    lists = {"invites": inv_qs, "active": open_qs.exclude(pk__in=inv_qs.values("pk")), "history": mine.exclude(status=Tournament.OPEN)}
+    out, counts = {}, {}
+    for name, qs in lists.items():
+        counts[name] = qs.count()
+        if only and only != name:
+            out[name] = []
+            continue
+        off = _num(params.get(f"{name}_offset"), 0, 0, 10_000_000)
+        page = qs.select_related("challenger", "opponent", "subject").prefetch_related("plays").order_by("-created_at", "-pk")[off:off + limit]
+        out[name] = [view(t_, student, now, {p.user_id: p for p in t_.plays.all()}) for t_ in page]
+    out["counts"], out["limit"] = counts, limit
+    if not only:
+        record = {"played": 0, "won": 0, "drawn": 0, "lost": 0}
+        for result in mine.filter(status=Tournament.FINISHED).values_list("result", flat=True):
+            r = result or {}
+            o = r.get("outcome", "")
+            if o == "win":
+                o = "won" if r.get("winner_id") == student.pk else "lost"
+            record["played"] += 1
+            record["won" if o == "won" else "drawn" if o == "draw" else "lost"] += 1
+        out["record"] = record
+    return out
 
 
 def invites(student, now=None):
@@ -520,4 +544,10 @@ def invites(student, now=None):
     settle_due(now, student)
     rows = (Tournament.objects.filter(opponent=student, status=Tournament.OPEN, expires_at__gt=now).exclude(plays__user=student)
             .select_related("challenger", "opponent", "subject").prefetch_related("plays").order_by("-created_at")[:10])
-    return [view(t_, student, now, {p.user_id: p for p in t_.plays.all()}) for t_ in rows]
+    return [view(t_, student, now, {p.user_id: p for p in t_.plays.all()}) for t_ in rows]  # the pop-up shows the newest 10; the Tournaments page lists them all, paged
+
+
+def invites_total(student, now=None):
+    """How many challenges are waiting for her in all (the pop-up lists the newest 10; the rest are paged in)."""
+    now = now or timezone.now()
+    return Tournament.objects.filter(opponent=student, status=Tournament.OPEN, expires_at__gt=now).exclude(plays__user=student).count()

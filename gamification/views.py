@@ -421,7 +421,7 @@ def tournaments(request):
     """GET = my invites, tournaments in play, history and win record. POST = declare one:
     {"subject_id": 3, "opponent_id": 41, "count": 10, "seconds": 30, "hours": 48}."""
     if request.method == "GET":
-        return Response(tour_svc.overview(request.user))
+        return Response(tour_svc.overview(request.user, params=request.query_params))
     d = request.data
     try:
         tour = tour_svc.create(request.user, d.get("subject_id"), d.get("opponent_id"), d.get("count", tour_svc.DEFAULT_COUNT),
@@ -499,4 +499,4 @@ def tournament_cancel(request, tid):
 @permission_classes([IsStudent])
 def tournament_invites(request):
     """Only the challenges waiting for me: drives the pop-up at the top of the screen and the 'waiting for you' card."""
-    return Response({"invites": tour_svc.invites(request.user)})
+    return Response({"invites": tour_svc.invites(request.user), "total": tour_svc.invites_total(request.user)})

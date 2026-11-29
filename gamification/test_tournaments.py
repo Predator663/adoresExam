@@ -64,10 +64,6 @@ class SetupAndPrivacyTests(TournamentBase):
         self.assertEqual(Notification.objects.filter(user=self.n, kind="tournament_invite").count(), 1)
 
     def test_limits_and_bad_choices(self):
-        self.declare()
-        with self.assertRaises(services.GamificationError) as e:
-            self.declare()
-        self.assertEqual(e.exception.code, "already_open")      # one open tournament per pair
         for bad in ({"count": 7}, {"seconds": 5}, {"hours": 1000}):
             with self.assertRaises(services.GamificationError):
                 T.create(self.a, self.maths.pk, self.n.pk, now=self.t0, **({"count": 5, "seconds": 30, "hours": 48} | bad))
@@ -75,13 +71,37 @@ class SetupAndPrivacyTests(TournamentBase):
             T.create(self.a, self.maths.pk, self.n.pk, count=15, seconds=30, hours=48, now=self.t0)
         self.assertEqual(e.exception.code, "few_questions")     # only 8 practice questions exist
 
-    def test_three_waiting_at_most(self):
-        others = [User.objects.create(username=f"x{i}", role="student", school_class=self.cls_a, index_number=f"X{i}", password=make_password("pw-x-1")) for i in range(4)]
-        for o in others[:3]:
+    def test_no_limit_on_challenges_or_rematches(self):
+        # the same classmate again and again, while the first is still open, and more than 3 waiting at once
+        for _ in range(6):
+            self.declare()
+        others = [User.objects.create(username=f"x{i}", role="student", school_class=self.cls_a, index_number=f"X{i}", password=make_password("pw-x-1")) for i in range(5)]
+        for o in others:
             T.create(self.a, self.maths.pk, o.pk, count=5, seconds=30, hours=48, now=self.t0)
-        with self.assertRaises(services.GamificationError) as e:
-            T.create(self.a, self.maths.pk, others[3].pk, count=5, seconds=30, hours=48, now=self.t0)
-        self.assertEqual(e.exception.code, "too_many")
+        self.assertEqual(Tournament.objects.filter(challenger=self.a, status=Tournament.OPEN).count(), 11)
+
+    def test_lists_are_paged_and_the_record_counts_everything(self):
+        for _ in range(7):
+            self.declare()
+        c = self.client_for(self.n)
+        first = c.get("/api/tournaments/?limit=3").json()
+        self.assertEqual(first["counts"]["invites"], 7)
+        self.assertEqual(len(first["invites"]), 3)
+        second = c.get("/api/tournaments/?only=invites&limit=3&invites_offset=3").json()
+        third = c.get("/api/tournaments/?only=invites&limit=3&invites_offset=6").json()
+        ids = [i["id"] for i in first["invites"] + second["invites"] + third["invites"]]
+        self.assertEqual(len(ids), 7)
+        self.assertEqual(len(set(ids)), 7)                       # no tournament twice, none missing
+        self.assertEqual(second["active"], [])                   # ?only= sends just the list asked for
+        self.assertNotIn("record", second)
+
+    def test_recent_opponents_one_entry_per_person_even_after_many_rematches(self):
+        other = User.objects.create(username="zz", role="student", school_class=self.cls_a, index_number="ZZ", password=make_password("pw-x-1"))
+        T.create(self.a, self.maths.pk, other.pk, count=5, seconds=30, hours=48, now=self.t0)
+        for _ in range(50):
+            self.declare()
+        ids = [p["id"] for p in T.recent_opponents(self.a)]
+        self.assertEqual(sorted(ids), sorted({self.n.pk, other.pk}))
 
 
 class DuelTests(TournamentBase):
@@ -131,16 +151,15 @@ class DuelTests(TournamentBase):
         self.assertEqual((r2["outcome"], r2["winner_id"]), ("draw", None))
         self.assertEqual(XPEvent.objects.filter(user=self.n, kind="tournament_draw").count(), 1)
 
-    def test_daily_xp_cap(self):
-        for i in range(T.DAILY_XP_CAP):
-            XPEvent.objects.create(user=self.a, kind="tournament", points=15, key=f"old:{i}")
-        tour = self.declare()
-        end = self.play_run(tour, self.a, "b", self.t0)
-        self.play_run(tour, self.n, "a", end + timedelta(minutes=1))
-        r = Tournament.objects.get(pk=tour.pk).result
-        self.assertEqual(r["players"][str(self.a.pk)]["xp"], 0)          # over today's limit: no XP ...
-        self.assertEqual(r["winner_id"], self.a.pk)                       # ... but the result still counts
-        self.assertEqual(r["players"][str(self.n.pk)]["xp"], 15)
+    def test_no_daily_xp_limit(self):
+        # eight finished tournaments against the same classmate in one day: every one pays XP
+        for _ in range(8):
+            tour = self.declare()
+            end = self.play_run(tour, self.a, "b", self.t0)
+            self.play_run(tour, self.n, "a", end + timedelta(minutes=1))
+            r = Tournament.objects.get(pk=tour.pk).result
+            self.assertGreater(r["players"][str(self.a.pk)]["xp"], 0)
+            self.assertGreater(r["players"][str(self.n.pk)]["xp"], 0)
 
 
 class TimerAndExpiryTests(TournamentBase):

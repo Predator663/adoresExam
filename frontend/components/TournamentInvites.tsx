@@ -10,9 +10,9 @@ type Invite = { id: number; subject: string; question_count: number; seconds_per
 
 const TXT = {
   en: { challenged: "{name} challenged you!", sub: "{subject} · {n} questions · {s} s each", left_m: "{n} min left", left_h: "{n} h left", left_d: "{n} days left", accept: "Accept", decline: "Decline", later: "Later", more: "+{n} more waiting",
-    waiting_one: "1 challenge waiting", waiting_n: "{n} challenges waiting", section: "Challenges waiting for you", fail: "That did not work. Try again.", up: "🔥 Win = +{n}% XP", down: "⚠️ Lose = −{n} XP" },
+    waiting_one: "1 challenge waiting", waiting_n: "{n} challenges waiting", section: "Challenges waiting for you", show_more: "Show more", fail: "That did not work. Try again.", up: "🔥 Win = +{n}% XP", down: "⚠️ Lose = −{n} XP" },
   sw: { challenged: "{name} amekupa changamoto!", sub: "{subject} · maswali {n} · sekunde {s} kila moja", left_m: "Dakika {n} zimebaki", left_h: "Saa {n} zimebaki", left_d: "Siku {n} zimebaki", accept: "Kubali", decline: "Kataa", later: "Baadaye", more: "+{n} zaidi zinasubiri",
-    waiting_one: "Changamoto 1 inasubiri", waiting_n: "Changamoto {n} zinasubiri", section: "Changamoto zinazokusubiri", fail: "Haikufanikiwa. Jaribu tena.", up: "🔥 Ushindi = +{n}% XP", down: "⚠️ Kushindwa = −XP {n}" },
+    waiting_one: "Changamoto 1 inasubiri", waiting_n: "Changamoto {n} zinasubiri", show_more: "Onyesha zaidi", section: "Changamoto zinazokusubiri", fail: "Haikufanikiwa. Jaribu tena.", up: "🔥 Ushindi = +{n}% XP", down: "⚠️ Kushindwa = −XP {n}" },
 };
 const useT = () => {
   const { lang } = useSession();
@@ -27,10 +27,10 @@ const leftText = (iso: string, d: typeof TXT.en, f: (s: string, v: any) => strin
 };
 
 /* ---- one shared copy of "the challenges waiting for me": the pop-up, the pill and the home card all read it, one request feeds them all */
-let cache: Invite[] | null = null;
+let cache: Invite[] | null = null, cacheTotal = 0;
 const subs = new Set<(x: Invite[]) => void>();
 export async function refreshInvites() {
-  try { const r = await api<{ invites: Invite[] }>("/tournaments/invites/"); cache = r.invites; subs.forEach((f) => f(cache!)); } catch { /* offline: keep what we have */ }
+  try { const r = await api<{ invites: Invite[]; total?: number }>("/tournaments/invites/"); cache = r.invites; cacheTotal = r.total ?? r.invites.length; subs.forEach((f) => f(cache!)); } catch { /* offline: keep what we have */ }
 }
 function useInvites() {
   const [list, setList] = useState<Invite[] | null>(cache);
@@ -119,13 +119,20 @@ export function InviteBanner() {
 export function InviteSection({ onChange }: { onChange?: () => void }) {
   const { d, f } = useT();
   const list = useInvites(), act = useActions();
-  const [flash, setFlash] = useState(false);
+  const [flash, setFlash] = useState(false), [more, setMore] = useState<Invite[]>([]), [loadingMore, setLoadingMore] = useState(false);
+  const shown = list ? [...list, ...more.filter((m) => !list.some((x) => x.id === m.id))] : [];
+  const total = Math.max(cacheTotal, shown.length);
+  const loadMore = async () => {  // the pop-up holds the newest 10; the rest come in pages of 10
+    setLoadingMore(true);
+    try { const r = await api<{ invites: Invite[] }>(`/tournaments/?only=invites&limit=10&invites_offset=${shown.length}`); setMore((m) => [...m, ...r.invites]); } catch { /* try again */ }
+    setLoadingMore(false);
+  };
   useEffect(() => { const on = () => { setFlash(true); setTimeout(() => setFlash(false), 1600); }; window.addEventListener("amani:tn-landed", on); return () => window.removeEventListener("amani:tn-landed", on); }, []);
   if (!list || !list.length) return null;
   return (
     <section className={`card tn-sec${flash ? " flash" : ""}`} aria-label={d.section}>
       <h2 style={{ margin: 0 }}>⚔️ {d.section}</h2>
-      {list.map((i) => (
+      {shown.map((i) => (
         <div key={i.id} className="tn-sec-row">
           <span className="tn-av" aria-hidden>{AVATAR_EMOJI[i.opponent.avatar] || "🙂"}</span>
           <span className="grow"><b>{f(d.challenged, { name: i.opponent.name })}</b><br /><span className="muted small">{f(d.sub, { subject: i.subject, n: i.question_count, s: i.seconds_per_question })} · {leftText(i.expires_at, d, f)}</span>{stakeLine(i, d, f) && <><br /><span className="small tn-stake-line">{stakeLine(i, d, f)}</span></>}</span>
@@ -135,6 +142,7 @@ export function InviteSection({ onChange }: { onChange?: () => void }) {
           </span>
         </div>
       ))}
+      {shown.length < total && <button className="btn" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "…" : `${d.show_more} (${total - shown.length})`}</button>}
       {act.err && <p className="no" role="alert">⚠ {act.err}</p>}
     </section>
   );
