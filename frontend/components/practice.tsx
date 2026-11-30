@@ -1,6 +1,8 @@
 "use client";
 /* Building blocks for the practice page: today's goal, quiz length, subject tiles, progress segments, feedback and the
    celebration at the end. Texts that only this page uses live here in English and Kiswahili. */
+import RewardBurst, { StarRow } from "@/components/RewardBurst";
+import { buildRewards, scoreStars } from "@/lib/rewards";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Monogram, Ring } from "./student";
@@ -114,15 +116,24 @@ export function Feedback({ fb, combo, children }: { fb: any; combo: number; chil
 
 /* ----------------------------------------------------------------------------------------------- summary */
 export function Summary({ m, rewards, combo, sessionId, onAgain, onExit }: { m: { questions: number; fully_correct: number; score_percent: number; xp_earned: number }; rewards?: any; combo: number; sessionId: number; onAgain: () => void; onExit: () => void }) {
-  const { d, f } = usePT(), [shown, setShown] = useState(0), p = m.score_percent;
+  const { d, f, lang } = usePT(), [shown, setShown] = useState(0), p = m.score_percent;
   useEffect(() => { const h = setTimeout(() => setShown(p), 250); return () => clearTimeout(h); }, [p]);
   const badges: any[] = rewards?.badges || [], title = p >= 90 ? d.big[0] : p >= 70 ? d.big[1] : p >= 50 ? d.big[2] : d.big[3];
+  // a level up or new badge takes over the screen once per quiz (the plain cards below stay as the record she can look at afterwards)
+  const cards = buildRewards(lang === "sw" ? "sw" : "en", { level_up: rewards?.level_up ? { level: rewards.level_up.level, name: rewards.level_up.name } : null, badges });
+  const [burst, setBurst] = useState(() => {
+    if (!cards.length) return false;
+    try { if (sessionStorage.getItem(`burst-practice-${sessionId}`)) return false; sessionStorage.setItem(`burst-practice-${sessionId}`, "1"); } catch { /* private mode: show it */ }
+    return true;
+  });
   return (
     <div className="pr-sum">
-      {(p >= 70 || badges.length > 0 || rewards?.level_up) && <Confetti once={`practice-${sessionId}`} />}
+      {burst && <RewardBurst items={cards} onClose={() => setBurst(false)} />}
+      {!cards.length && p >= 70 && <Confetti once={`practice-${sessionId}`} />}
       <div className="card hero center pr-sum-hero">
         <Ring value={shown} size={132} stroke={9} className="sx-rhero-ring" label={`${p}%`}><span className="sx-rhero-pct"><CountUp to={p} ms={1200} suffix="%" /></span></Ring>
         <h1>{title}</h1>
+        {scoreStars(p) > 0 && <StarRow stars={scoreStars(p)} size={44} />}
         <p>{f(d.right, { a: m.fully_correct, b: m.questions })}</p>
         <div className="pr-sum-chips">
           <span className="pr-sum-chip xp">⚡ {m.xp_earned > 0 ? <b>+<CountUp to={m.xp_earned} /> {d.xp}</b> : <small>{d.noXp}</small>}</span>

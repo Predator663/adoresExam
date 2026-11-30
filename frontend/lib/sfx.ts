@@ -47,3 +47,26 @@ export const sfx = {
   /** the item is put down: a soft thud and two bright notes */
   drop() { buzz(14); if (soundOn()) { tone(170, 0.13, 0.11, { to: 80 }); tone(660, 0.12, 0.05, { at: 0.05 }); tone(990, 0.2, 0.04, { at: 0.1 }); } },
 };
+
+/** Motion and buzzing are skipped when the student turned Reduce motion on (in the app or on the phone) or the Vibration switch off. */
+export const motionOk = () => { try { return !document.documentElement.classList.contains("reduce-motion") && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches; } catch { return true; } };
+const vib = (pattern: number | number[]) => { try { if (hapticsOn() && motionOk()) navigator.vibrate?.(pattern); } catch { /* not on every phone */ } };
+
+/** The big reward moments (level up, new badge, streak): heavy and loud on purpose, but each still obeys the Sound and Vibration switches. */
+export const reward = {
+  /** the title slams onto the screen: a hard multi-hit buzz, a deep boom and a rising power chord */
+  slam() {
+    vib([110, 40, 110, 40, 300]);
+    if (soundOn()) { tone(120, 0.55, 0.18, { to: 40 }); tone(240, 0.4, 0.09, { to: 120 }); [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.3, 0.06, { at: 0.12 + i * 0.07, type: "sawtooth" })); }
+  },
+  /** one star lands: a sharp tick that climbs higher with each star */
+  star(n: number) {
+    vib([60, 25, 60]);
+    if (soundOn()) { tone(660 + n * 180, 0.22, 0.09, { type: "triangle" }); tone(1320 + n * 240, 0.32, 0.045, { at: 0.05 }); }
+  },
+  /** all stars are in: a short victory run */
+  finish() {
+    vib([40, 30, 40, 30, 160]);
+    if (soundOn()) [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.2, 0.06, { at: i * 0.08, type: "triangle" }));
+  },
+};

@@ -17,6 +17,8 @@ import { greetKey } from "@/lib/student";
 import { ProfilePhoto } from "@/components/PhotoPicker";
 import { useSwr } from "@/lib/swr";
 import { useSession } from "@/lib/session";
+import RewardBurst from "@/components/RewardBurst";
+import { buildRewards, streakMilestone } from "@/lib/rewards";
 import type { ExamCard } from "@/lib/types";
 
 type Summary = {
@@ -74,9 +76,16 @@ function StudentHome() {
   const [celebrate, setCelebrate] = useState(false);
   const [standalone, setStandalone] = useState(true);
 
-  useEffect(() => { if (sum.data && !sum.refreshing && (sum.data.level_up || sum.data.new_badges > 0)) setCelebrate(true); }, [sum.data, sum.refreshing]);  // only from fresh data, never from the cached copy
+  const [streakMs, setStreakMs] = useState(0);  // a streak milestone she has not been congratulated for yet
+  useEffect(() => {
+    if (!sum.data || sum.refreshing) return;  // only from fresh data, never from the cached copy
+    let ms = streakMilestone(sum.data.streak?.current || 0);
+    try { if (ms <= Number(localStorage.getItem(`amani_streak_ms:${uid}`) || 0)) ms = 0; } catch { /* private mode: she may see it again, which is harmless */ }
+    setStreakMs(ms);
+    if (sum.data.level_up || sum.data.new_badges > 0 || ms > 0) setCelebrate(true);
+  }, [sum.data, sum.refreshing]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setStandalone(window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true); }, []);
-  const ack = () => { setCelebrate(false); if (sum.data) sum.setData({ ...sum.data, level_up: null, new_badges: 0 }); api("/gamification/ack/", { method: "POST", body: {} }).catch(() => {}); };
+  const ack = () => { setCelebrate(false); if (streakMs) { try { localStorage.setItem(`amani_streak_ms:${uid}`, String(streakMs)); } catch { /* ignore */ } setStreakMs(0); } if (sum.data) sum.setData({ ...sum.data, level_up: null, new_badges: 0 }); api("/gamification/ack/", { method: "POST", body: {} }).catch(() => {}); };
 
   const s = sum.data;
   const focus = useFocusLine(exams.data, s);
@@ -199,17 +208,10 @@ function StudentHome() {
         </p>
       </aside>
 
-      {celebrate && s && (
-        <Modal label={t("well_done")} onClose={ack}>
-          <div className="center pop">
-            <span className="big-num" aria-hidden>🎉</span>
-            <h2>{t("well_done")}</h2>
-            {s.level_up && <p><b>{t("level_up", { name: s.level_up.name, n: s.level_up.to })}</b></p>}
-            {s.recent_badges.filter((b) => b.new).map((b, i) => <p key={i}>{BADGE_EMOJI[b.code]} {t("new_badge", { name: b.name })}</p>)}
-            <button className="btn primary" onClick={ack}>{t("thanks")}</button>
-          </div>
-        </Modal>
-      )}
+      {celebrate && s && (() => {
+        const cards = buildRewards(lang, { level_up: s.level_up, badges: s.recent_badges.filter((b) => b.new), streakMilestone: streakMs });
+        return cards.length ? <RewardBurst items={cards} onClose={ack} /> : null;
+      })()}
     </div>
   );
 }
