@@ -14,9 +14,9 @@ export const ACCENTS: [string, string, string, string][] = [  // key, English, S
   ["teal", "Green", "Kijani", "#0b6b4f"], ["ocean", "Ocean", "Bahari", "#1b5fa6"], ["plum", "Plum", "Zambarau", "#7b3d9c"],
   ["rose", "Rose", "Waridi", "#b3315f"], ["amber", "Amber", "Kahawia", "#9a5200"], ["slate", "Slate", "Kijivu", "#3b5772"],
 ];
-const GLYPH: Record<string, string> = { sun: "☀️", leaf: "🌿", flame: "🔥", aurora: "✨", crown: "👑" };
+const GLYPH: Record<string, string> = { sun: "☀️", leaf: "🌿", flame: "🔥", aurora: "✨", crown: "👑", ocean: "🌊", emerald: "🍀", galaxy: "🪐", diamond: "💎", legend: "🏆" };
 const FRAME_NAME: Record<string, [string, string]> = {
-  none: ["Plain", "Wazi"], ring: ["Ring", "Pete"], sun: ["Sunny", "Jua"], leaf: ["Leaf", "Jani"], flame: ["Flame", "Moto"], aurora: ["Aurora", "Aurora"], crown: ["Crown", "Taji"],
+  none: ["Plain", "Wazi"], ring: ["Ring", "Pete"], sun: ["Sunny", "Jua"], leaf: ["Leaf", "Jani"], flame: ["Flame", "Moto"], aurora: ["Aurora", "Aurora"], crown: ["Crown", "Taji"], ocean: ["Ocean", "Bahari"], emerald: ["Emerald", "Zumaridi"], galaxy: ["Galaxy", "Galaksi"], diamond: ["Diamond", "Almasi"], legend: ["Legend", "Gwiji"],
 };
 
 /** A frame around a round picture (home screen, leaderboard, settings). Unlocked with level. */

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { REFRESH_EVENT } from "./fluid";
 
 /** "Show what we had, refresh quietly." The last answer for a key is kept in sessionStorage (this tab only, gone when the tab closes),
  *  so going back to a screen shows it at once instead of a skeleton, and the fresh answer replaces it without a flash.
@@ -42,6 +43,12 @@ export function useSwr<T>(key: string | null, fn: () => Promise<T>, opts: Opts<T
       .finally(() => { if (!alive.current) return; setLoading(false); setRefreshing(false); });
   }, [key]);
 
+  useEffect(() => {  // pull to refresh: every open screen refreshes quietly
+    const again = () => { if (key) run(true); };
+    window.addEventListener(REFRESH_EVENT, again);
+    return () => window.removeEventListener(REFRESH_EVENT, again);
+  }, [key, run]);
+
   useEffect(() => {
     const cached = key ? swrRead<T>(key, ageRef.current) : null;
     if (cached) { setData(cached); setLoading(false); run(true); } else run(false);
@@ -64,7 +71,7 @@ export function prefetch(uid: number, path: string, freshMs = 20000) {
   try {
     const key = `${uid}:${path}`;
     const nav = navigator as any;
-    if (!navigator.onLine || nav.connection?.saveData || /(^|-)2g$/.test(nav.connection?.effectiveType || "")) return;
+    if (!navigator.onLine || nav.connection?.saveData || localStorage.getItem("amani_data_saver") === "1" || /(^|-)2g$/.test(nav.connection?.effectiveType || "")) return;
     const raw = sessionStorage.getItem(PREFIX + key);
     if (raw && Date.now() - (JSON.parse(raw).at || 0) < freshMs) return;
     if (inflight.has(key)) return;
@@ -76,6 +83,7 @@ export function prefetch(uid: number, path: string, freshMs = 20000) {
 export const WARM: Record<string, string[]> = {
   "/progress/": ["/student/analytics/"],
   "/badges/": ["/gamification/badges/", "/gamification/me/"],
+  "/me/": ["/gamification/journey/", "/gamification/me/", "/gamification/badges/"],
   "/practice/": ["/practice/subjects/", "/practice/overview/"],
   "/saved/": ["/me/mistakes/", "/me/saved/"],
   "/results/": ["/results/pending/"],

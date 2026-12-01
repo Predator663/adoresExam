@@ -16,6 +16,43 @@ from .models import ActivityDay, BadgeAward, Profile, XPEvent
 TIERS = ("bronze", "silver", "gold")
 
 
+def engagement(now=None):
+    """Which parts of the app are used: how many students came back, who opened chests, claimed quests, practised, dueled,
+    and which badges nobody has earned yet. Counts only: no names, no marks."""
+    now = now or timezone.now()
+    today = timezone.localdate(now)
+    base = list(students().values_list("pk", flat=True))
+    total = len(base)
+    ids = set(base)
+    since7, since30 = today - timedelta(days=6), today - timedelta(days=29)
+    ever = set(ActivityDay.objects.filter(user_id__in=ids).values_list("user_id", flat=True).distinct())
+    a30 = set(ActivityDay.objects.filter(user_id__in=ids, day__gte=since30).values_list("user_id", flat=True).distinct())
+    a7 = set(ActivityDay.objects.filter(user_id__in=ids, day__gte=since7).values_list("user_id", flat=True).distinct())
+    week_ago = now - timedelta(days=7)
+
+    def users(kind):
+        return set(XPEvent.objects.filter(user_id__in=ids, kind=kind, created_at__gte=week_ago).values_list("user_id", flat=True).distinct())
+
+    from .models import PracticeSession, Tournament
+    practiced = set(PracticeSession.objects.filter(user_id__in=ids, status=PracticeSession.COMPLETED, completed_at__gte=week_ago).values_list("user_id", flat=True).distinct())
+    duel = set()
+    for a, b in Tournament.objects.filter(created_at__gte=week_ago).values_list("challenger_id", "opponent_id"):
+        duel.update((a, b))
+    duel &= ids
+    per_code = dict(BadgeAward.objects.filter(user_id__in=ids).order_by().values_list("code").annotate(n=Count("user", distinct=True)))
+    badges = sorted(({"code": b["code"], "name": catalog.badge_name(b["code"], "en"), "students": per_code.get(b["code"], 0)} for b in catalog.BADGES),
+                    key=lambda r: (r["students"], r["name"]))
+    pct = lambda n: round(n / total * 100) if total else 0  # noqa: E731
+    return {"students": total,
+            "funnel": [{"label": "Ever learned", "n": len(ever), "pct": pct(len(ever))}, {"label": "Active in 30 days", "n": len(a30), "pct": pct(len(a30))},
+                       {"label": "Active this week", "n": len(a7), "pct": pct(len(a7))}],
+            "features": [{"label": "Practised", "n": len(practiced), "pct": pct(len(practiced))},
+                         {"label": "Opened a chest", "n": len(users("chest")), "pct": pct(len(users("chest")))},
+                         {"label": "Claimed a quest", "n": len(users("quest")), "pct": pct(len(users("quest")))},
+                         {"label": "Played a duel", "n": len(duel), "pct": pct(len(duel))}],
+            "never_earned": [r for r in badges if r["students"] == 0], "rarest": badges[:8], "since": week_ago}
+
+
 def students():
     return User.objects.filter(role=User.Role.STUDENT, is_active=True, is_archived=False).select_related("school_class")
 

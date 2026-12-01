@@ -31,7 +31,7 @@ from exams.presenters import public_question
 from notifications.services import notify
 from questions.models import Question
 from . import adaptive as adapt, catalog, rules
-from .models import (AVATARS, FRAMES, ActivityDay, BadgeAward, ExamRewardMark, GamificationSettings, PracticeSession, Profile, Tournament,
+from .models import (AVATAR_LEVELS, AVATARS, FRAMES, ActivityDay, BadgeAward, ExamRewardMark, GamificationSettings, PracticeSession, Profile, Tournament,
                      ReviewProgress, XPEvent)
 
 log = logging.getLogger(__name__)
@@ -106,7 +106,8 @@ def award_xp(user, kind, points, key, exam_id=None, **detail):
 def xp_label(event, lang="en"):
     key = {"submit": "xp.submit", "early": "xp.early", "score": "xp.score", "improve": "xp.improve",
            "perfect": "xp.perfect", "review": "xp.review", "practice": "xp.practice", "streak": "xp.streak", "daily": "xp.daily",
-           "tournament": "xp.tournament", "tournament_win": "xp.tournament_win", "tournament_draw": "xp.tournament_draw", "tournament_penalty": "xp.tournament_penalty"}.get(event.kind)
+           "tournament": "xp.tournament", "tournament_win": "xp.tournament_win", "tournament_draw": "xp.tournament_draw", "tournament_penalty": "xp.tournament_penalty",
+           "chest": "xp.chest", "quest": "xp.quest", "quest_bonus": "xp.quest_bonus"}.get(event.kind)
     return t(key, lang, **(event.detail or {})) if key else event.kind
 
 
@@ -181,6 +182,12 @@ def compute_metrics(student, cfg, today=None):
             by_term[e.term_id][e.subject_id].append((start, r.percent, r.scale_snapshot))
     m["comebacks"] = sum(rules.count_comebacks([p for _, p in sorted(items, key=lambda x: x[0])])
                          for items in by_subject.values())
+    m["ace_exams"] = sum(1 for r in rows if r.percent >= 90 - 1e-9)
+    m["solid_exams"] = sum(1 for r in rows if r.percent >= 70 - 1e-9)
+    m["improved_exams"] = 0  # exams where she beat her previous score in the same subject
+    for items in by_subject.values():
+        ordered = [p for _, p in sorted(items, key=lambda x: x[0])]
+        m["improved_exams"] += sum(1 for a, b in zip(ordered, ordered[1:]) if b > a + 1e-9)
     m["top_grades_by_subject"] = dict(top)
 
     rounder = 0  # All-Rounder: grade B or better in every subject, for a term that has ended
@@ -199,11 +206,27 @@ def compute_metrics(student, cfg, today=None):
     m["all_rounder_terms"] = rounder
 
     m["best_streak"] = rules.streak_status(activity_days(student), today, cfg["freezes"])["best"]
+    days = set(activity_days(student))
+    m["active_days"] = len(days)
+    m["exam_streak_best"] = exam_streak(student)[1]
     m["reviewed_exams"] = ReviewProgress.objects.filter(attempt__student=student, completed=True).count()
     m.update(_practice_metrics(student))
     m.update(_tournament_metrics(student))
     m["total_xp"] = total_xp(student)
+    m["level"] = rules.level_for(m["total_xp"], cfg["levels"])["level"]
+    m["seasons_completed"] = seasons_completed(student)
+    kinds = dict(XPEvent.objects.filter(user=student, kind__in=["chest", "quest"]).order_by().values_list("kind").annotate(n=Count("id")))
+    m["chests_opened"], m["quests_done"] = kinds.get("chest", 0), kinds.get("quest", 0)
     return m
+
+
+SEASON_TARGET = 200  # XP in a calendar month to complete that month's season
+
+
+def seasons_completed(student):
+    from django.db.models.functions import TruncMonth
+    rows = XPEvent.objects.filter(user=student).annotate(m=TruncMonth("created_at")).order_by().values("m").annotate(s=Sum("points"))
+    return sum(1 for r in rows if (r["s"] or 0) >= SEASON_TARGET)
 
 
 def _practice_metrics(student):
@@ -211,8 +234,8 @@ def _practice_metrics(student):
     sessions = list(PracticeSession.objects.filter(user=student, status=PracticeSession.COMPLETED).order_by("started_at")
                     .only("subject_id", "answers", "question_count", "correct_score", "started_at", "completed_at"))
     m = {"practice_quizzes": len(sessions), "questions_answered": 0, "flawless_quizzes": 0, "strong_quizzes": 0, "answer_run": 0,
-         "morning_quizzes": 0, "weekend_days": 0}
-    run, weekend = 0, set()
+         "morning_quizzes": 0, "weekend_days": 0, "evening_quizzes": 0, "long_quizzes": 0}
+    run, weekend, days = 0, set(), set()
     for s in sessions:
         n = s.question_count or len(s.answers)
         m["questions_answered"] += len(s.answers)
@@ -226,26 +249,43 @@ def _practice_metrics(student):
         done = timezone.localtime(s.completed_at or s.started_at)
         if done.hour < 8:
             m["morning_quizzes"] += 1
+        if done.hour >= 20:
+            m["evening_quizzes"] += 1
+        if n >= 15:
+            m["long_quizzes"] += 1
+        days.add(done.date())
         if done.weekday() >= 5:
             weekend.add(done.date())
     m["weekend_days"] = len(weekend)
+    m["practice_days"] = len(days)
     m["practice_subjects"] = len({s.subject_id for s in sessions})
     return m
 
 
 def _tournament_metrics(student):
     """Tournaments she finished, won, and won without a wrong answer (from the settled result stored on each tournament)."""
-    m = {"tournaments_played": 0, "tournament_wins": 0, "flawless_wins": 0}
+    m = {"tournaments_played": 0, "tournament_wins": 0, "flawless_wins": 0, "tournament_win_run": 0, "rivals_beaten": 0,
+         "challenges_made": Tournament.objects.filter(challenger=student).count()}
     mine = str(student.pk)
-    for r in (Tournament.objects.filter(status=Tournament.FINISHED).filter(Q(challenger=student) | Q(opponent=student)).values_list("result", flat=True)):
+    run, beaten = 0, set()
+    rows = (Tournament.objects.filter(status=Tournament.FINISHED).filter(Q(challenger=student) | Q(opponent=student))
+            .order_by("finished_at", "pk").values_list("result", "challenger_id", "opponent_id"))
+    for r, chal, opp in rows:
         p = (r or {}).get("players", {}).get(mine)
         if not p:
             continue
         m["tournaments_played"] += 1
         if r.get("winner_id") == student.pk:
+            run += 1
+            m["tournament_win_run"] = max(m["tournament_win_run"], run)
+            beaten.add(opp if chal == student.pk else chal)
             m["tournament_wins"] += 1
+        else:
+            run = 0
+        if r.get("winner_id") == student.pk:
             if p.get("score", 0) >= p.get("total", 1) - 1e-6:
                 m["flawless_wins"] += 1
+    m["rivals_beaten"] = len(beaten)
     return m
 
 
@@ -899,7 +939,7 @@ def week_start(now=None):
     return (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def leaderboard(student, period="weekly", now=None, limit=10):
+def leaderboard(student, period="weekly", now=None, limit=10, with_ids=False):
     """Class-level ranking by XP, never by exam marks. Shows display names to classmates only, leaves out
     students who chose to hide, and shows nobody with zero XP (nobody is shamed)."""
     now = now or timezone.now()
@@ -940,7 +980,7 @@ def leaderboard(student, period="weekly", now=None, limit=10):
         axp = alltime.get(u.pk, 0)
         lv = level_payload(axp, cfg, lang)["level"]
         entries.append({"rank": rank, "name": display_name(u, p), "xp": xp, "avatar": p.avatar if p else AVATARS[0],
-                        "level": lv, "is_me": u.pk == student.pk,
+                        "level": lv, "is_me": u.pk == student.pk, **({"user_id": u.pk} if with_ids else {}),
                         "frame": p.frame if p and FRAMES.get(p.frame, 99) <= lv else "ring",
                         "title": title_for(p, axp, cfg, lang) if p else ""})
     return {"enabled": True, "scope": "class", "period": period,
@@ -969,7 +1009,7 @@ def student_summary(student, now=None):
         message = t("streak.keep", lang)
     return {
         "xp": xp, "level": lvl,
-        "level_up": ({"from": profile.last_seen_level, "to": lvl["level"], "name": lvl["name"]}
+        "level_up": ({"from": profile.last_seen_level, "to": lvl["level"], "name": lvl["name"], "unlocks": unlocks_at(lvl["level"], profile.last_seen_level)}
                      if lvl["level"] > profile.last_seen_level else None),
         "streak": {**streak, "message": message},
         "exam_streak": {"current": exam_cur, "best": exam_best},
@@ -977,8 +1017,26 @@ def student_summary(student, now=None):
         "next_goals": [{"code": g["code"], "name": g["name"], "subject": g["subject"], "progress": g["progress"],
                         "target": g["next_target"], "unit": g["unit"]} for g in goals],
         "leaderboard_enabled": SchoolSettings.load().leaderboard_enabled,
+        "next_unlock": next_unlock(lvl["level"], cfg, lang),
         "profile": profile_payload(profile, xp, cfg, lang_of(student)),
     }
+
+
+def unlocks_at(level, after=0):
+    """The frames and avatars she gained by reaching `level` from `after` (so a jump of two levels shows both)."""
+    return {"frames": [k for k, v in FRAMES.items() if after < v <= level and k not in ("none", "ring")],
+            "avatars": [k for k, v in AVATAR_LEVELS.items() if after < v <= level]}
+
+
+def next_unlock(level, cfg, lang="en"):
+    """What waits at the next level: its name, the XP still needed, and the frames and avatars it opens."""
+    rows = level_table(cfg)
+    nxt = next((r for r in rows if r["level"] == level + 1), None)
+    if not nxt:
+        return None
+    return {"level": nxt["level"], "name": nxt["name_sw"] if lang == "sw" else nxt["name"], "xp": nxt["xp"],
+            "frames": [k for k, v in FRAMES.items() if v == nxt["level"] and k not in ("none", "ring")],
+            "avatars": [k for k, v in AVATAR_LEVELS.items() if v == nxt["level"]]}
 
 
 def title_for(profile, xp, cfg, lang="en"):
@@ -996,11 +1054,44 @@ def profile_payload(profile, xp=None, cfg=None, lang="en"):
     reached = level_payload(xp, cfg, lang)["level"]
     frame = profile.frame if FRAMES.get(profile.frame, 99) <= reached else "ring"  # a frame whose level she has lost access to falls back
     return {"avatar": profile.avatar, "display_name": profile.display_name, "hide_from_leaderboard": profile.hide_from_leaderboard,
-            "avatars": AVATARS, "photo": photo_url(profile), "photos_enabled": SchoolSettings.load().student_photos_enabled,
+            "avatars": AVATARS, "avatar_levels": AVATAR_LEVELS, "level": reached, "photo": photo_url(profile), "photos_enabled": SchoolSettings.load().student_photos_enabled,
             "frame": frame, "frames": [{"key": k, "level": lv, "unlocked": lv <= reached} for k, lv in FRAMES.items()],
             "title": title_for(profile, xp, cfg, lang), "title_level": profile.title_level,
             "titles": [{"level": lv["level"], "name": lv["name_sw"] if lang == "sw" else lv["name"]} for lv in level_table(cfg) if lv["level"] <= reached],
             "goal_percent": profile.goal_percent, "goal_subject": profile.goal_subject}
+
+# ---------------------------------------------------------------- journey (profile progress view)
+
+HEATMAP_DAYS = 84  # twelve weeks
+
+
+def journey(student, cfg, lang="en"):
+    """Everything the profile page draws in one call: the level road with what each level unlocks, a learning-day calendar and her totals."""
+    today = timezone.localdate()
+    xp = total_xp(student)
+    lvl = level_payload(xp, cfg, lang)
+    sw = lang == "sw"
+    roads = []
+    for row in level_table(cfg):
+        n = row["level"]
+        roads.append({"level": n, "name": row["name_sw"] if sw else row["name"], "xp": row["xp"], "reached": n <= lvl["level"],
+                      "frames": [k for k, v in FRAMES.items() if v == n and k not in ("none", "ring")],
+                      "avatars": [k for k, v in AVATAR_LEVELS.items() if v == n]})
+    since = today - timedelta(days=HEATMAP_DAYS - 1)
+    days = sorted(d.isoformat() for d in set(activity_days(student)) if d >= since)
+    metrics = compute_metrics(student, cfg, today)
+    streak = rules.streak_status(activity_days(student), today, cfg["freezes"])
+    earned = BadgeAward.objects.filter(user=student)
+    stats = {"total_xp": xp, "badges_earned": earned.count(), "badges_total": len(catalog.BADGES),
+             "exams_completed": metrics["exams_completed"], "perfect_scores": metrics["perfect_scores"],
+             "practice_quizzes": metrics["practice_quizzes"], "questions_answered": metrics["questions_answered"],
+             "tournaments_played": metrics["tournaments_played"], "tournament_wins": metrics["tournament_wins"],
+             "active_days": metrics["active_days"], "best_streak": metrics["best_streak"],
+             "current_streak": streak.get("current", 0)}
+    recent = [{"code": b.code, "scope": b.scope, "tier": b.tier} for b in earned.order_by("-updated_at")[:8]]
+    from . import engage
+    return {"level": lvl, "levels": roads, "days": days, "heatmap_days": HEATMAP_DAYS, "today": today.isoformat(), "stats": stats,
+            "recent_badges": recent, "mastery": engage.mastery(student)}
 
 
 # ---------------------------------------------------------------- profile photo

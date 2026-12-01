@@ -2,8 +2,13 @@ from django.conf import settings
 from django.db import models
 
 # Avatar frames and their unlock level (shown around her picture on her home screen and the class leaderboard)
-FRAMES = {"none": 1, "ring": 1, "sun": 2, "leaf": 3, "flame": 4, "aurora": 5, "crown": 7}
-AVATARS = ["owl", "lion", "giraffe", "zebra", "elephant", "flamingo", "star", "rocket", "book", "sun", "tree", "flower"]
+FRAMES = {"none": 1, "ring": 1, "sun": 2, "leaf": 3, "flame": 4, "aurora": 5, "crown": 7,
+          "ocean": 8, "emerald": 9, "galaxy": 10, "diamond": 12, "legend": 15}
+AVATARS = ["owl", "lion", "giraffe", "zebra", "elephant", "flamingo", "star", "rocket", "book", "sun", "tree", "flower",
+           "cheetah", "parrot", "turtle", "dolphin", "butterfly", "eagle", "rhino", "gem", "lightning", "moon", "trophy", "dragon"]
+# The first twelve avatars are free. The others unlock as she reaches a level (the key is missing = free from level 1).
+AVATAR_LEVELS = {"cheetah": 2, "parrot": 3, "turtle": 3, "dolphin": 4, "butterfly": 5, "eagle": 6, "rhino": 7,
+                 "gem": 8, "lightning": 9, "moon": 10, "trophy": 12, "dragon": 15}
 
 
 class GamificationSettings(models.Model):

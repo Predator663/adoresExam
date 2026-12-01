@@ -18,12 +18,15 @@ import { ProfilePhoto } from "@/components/PhotoPicker";
 import { useSwr } from "@/lib/swr";
 import { useSession } from "@/lib/session";
 import RewardBurst from "@/components/RewardBurst";
+import EngageHome, { type NextUnlock } from "@/components/EngageHome";
+import WeeklyRecap from "@/components/WeeklyRecap";
 import { buildRewards, streakMilestone } from "@/lib/rewards";
 import type { ExamCard } from "@/lib/types";
 
 type Summary = {
   xp: number; level: { level: number; name: string; next_name: string | null; progress_percent: number; xp_to_next: number };
-  level_up: { from: number; to: number; name: string } | null;
+  level_up: { from: number; to: number; name: string; unlocks?: { frames?: string[]; avatars?: string[] } } | null;
+  next_unlock?: NextUnlock;
   streak: { current: number; best: number; message: string; active_today: boolean; freezes_left_this_month: number };
   exam_streak: { current: number; best: number };
   recent_badges: { code: string; name: string; tier: string; tier_label: string; subject: string | null; new: boolean }[];
@@ -118,7 +121,7 @@ function StudentHome() {
           {s ? (
             <>
               <ul className="ux-stats" aria-label={t("my_progress")}>
-                <li style={rv(0)}><span aria-hidden className={s.streak.current > 0 ? "flame" : ""}>{s.streak.current > 0 ? "🔥" : "🕯️"}</span><b><CountUp to={s.streak.current} /></b><small>{t("streak_short")}</small></li>
+                <li style={rv(0)}><span aria-hidden className={s.streak.current > 0 ? `flame ${s.streak.current >= 30 ? "fl-xl" : s.streak.current >= 14 ? "fl-lg" : s.streak.current >= 7 ? "fl-md" : ""}` : ""}>{s.streak.current > 0 ? "🔥" : "🕯️"}</span><b><CountUp to={s.streak.current} /></b><small>{t("streak_short")}{s.streak.freezes_left_this_month > 0 ? ` · ❄️${s.streak.freezes_left_this_month}` : ""}</small></li>
                 <li style={rv(1)}><Icon n="medal" size={20} /><b>{s.level.level}</b><small>{s.level.name}</small></li>
                 <li style={rv(2)}><Icon n="zap" size={20} /><b><CountUp to={s.xp} /></b><small>XP</small></li>
               </ul>
@@ -133,6 +136,7 @@ function StudentHome() {
         </section>
 
         <InviteSection />
+        {s && <EngageHome next={s.next_unlock ?? null} pct={s.level.progress_percent} xpToNext={s.level.xp_to_next} onXp={sum.reload} />}
 
         <Tips />
 
@@ -208,6 +212,7 @@ function StudentHome() {
         </p>
       </aside>
 
+      <WeeklyRecap auto />
       {celebrate && s && (() => {
         const cards = buildRewards(lang, { level_up: s.level_up, badges: s.recent_badges.filter((b) => b.new), streakMilestone: streakMs });
         return cards.length ? <RewardBurst items={cards} onClose={ack} /> : null;

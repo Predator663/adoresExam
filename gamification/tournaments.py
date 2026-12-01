@@ -473,7 +473,8 @@ def _result_for(tour, viewer, other, plays):
     if outcome == "win":
         outcome = "won" if r.get("winner_id") == viewer.pk else "lost"
     res = {"outcome": outcome, "how": r.get("how", ""), "me": (r.get("players") or {}).get(me), "opponent": (r.get("players") or {}).get(op),
-           "badges": (r.get("badges") or {}).get(me, [])}
+           "badges": (r.get("badges") or {}).get(me, []),
+           "reactions": {"me": (r.get("reactions") or {}).get(me, ""), "opponent": (r.get("reactions") or {}).get(op, "")}}
     if tour.status == Tournament.FINISHED and plays.get(viewer.pk) and plays.get(other.pk):
         mine = {a["i"]: a for a in plays[viewer.pk].answers}
         theirs = {a["i"]: a for a in plays[other.pk].answers}

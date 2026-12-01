@@ -17,6 +17,10 @@ export type Reward = {
   detail?: string;
   stars?: number;         // 0 to 3
   tier?: "bronze" | "silver" | "gold";
+  unlocks?: string[];     // emojis of the frames and avatars this reward opened
+  unlockedLabel?: string;
+  href?: string;          // "Try it now" goes here
+  hrefLabel?: string;
 };
 
 const T = {
@@ -116,6 +120,8 @@ export default function RewardBurst({ items, onClose }: { items: Reward[]; onClo
           {r.name && <p className="rb-name">{r.name}</p>}
           {n > 0 && <div className="rb-row" role="img" aria-label={d.stars.replace("{n}", String(n))}>{[0, 1, 2].map((k) => <Star key={k} i={k} on={k < lit} size={64} />)}</div>}
           {r.detail && <p className="rb-detail">{r.detail}</p>}
+          {r.unlocks && r.unlocks.length > 0 && <div className="rb-unlocks"><small>{r.unlockedLabel}</small><span>{r.unlocks.map((u, k) => <i key={k} style={{ animationDelay: `${1.2 + k * 0.12}s` }}>{u}</i>)}</span></div>}
+          {r.href && <a className="rb-try" href={r.href} onClick={onClose}>{r.hrefLabel}</a>}
           <button ref={btn} type="button" className="rb-btn" onClick={advance}>{last ? d.go : d.next}</button>
           {items.length > 1 && <small className="rb-count">{d.of.replace("{a}", String(i + 1)).replace("{b}", String(items.length))}</small>}
         </div></div>

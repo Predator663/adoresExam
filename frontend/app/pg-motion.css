@@ -15,3 +15,28 @@
 .reduce-motion .btn:active,.reduce-motion .tab:active,.reduce-motion .chip:active,.reduce-motion .bottom a:active,.reduce-motion .dd-item:active{transform:none}
 @media(prefers-reduced-motion:reduce){.pg-in,.pg-skel-row{animation:none}.btn:active,.tab:active,.chip:active,.bottom a:active,.dd-item:active{transform:none}}
 .pz-title{margin:.1rem 0 .2rem;font-size:.8rem;font-weight:700;color:var(--primary);letter-spacing:.02em;text-transform:uppercase}
+/* directional slide between tabs, pull-to-refresh and the soft "alive" touches */
+@keyframes pg-in-r{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+@keyframes pg-in-l{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}
+.pg-in.pg-r{animation-name:pg-in-r}.pg-in.pg-l{animation-name:pg-in-l}
+.pg-stagger>*{animation:pg-in .32s cubic-bezier(.2,.7,.3,1) both}
+.pg-stagger>*:nth-child(2){animation-delay:.04s}.pg-stagger>*:nth-child(3){animation-delay:.08s}.pg-stagger>*:nth-child(4){animation-delay:.12s}
+.pg-stagger>*:nth-child(5){animation-delay:.16s}.pg-stagger>*:nth-child(6){animation-delay:.2s}.pg-stagger>*:nth-child(n+7){animation-delay:.24s}
+.ptr{position:fixed;top:0;left:50%;z-index:60;width:2.4rem;height:2.4rem;border-radius:50%;display:grid;place-items:center;font-size:1.3rem;font-weight:700;
+  background:color-mix(in srgb,var(--surface) 80%,transparent);color:var(--primary);border:1px solid var(--border);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  box-shadow:0 8px 20px -8px rgba(0,0,0,.35);pointer-events:none}
+.ptr.spin{animation:ptr-spin .7s linear infinite}
+@keyframes ptr-spin{to{rotate:360deg}}
+.reduce-motion .pg-in.pg-r,.reduce-motion .pg-in.pg-l,.reduce-motion .pg-stagger>*,.reduce-motion .ptr.spin{animation:none}
+@media(prefers-reduced-motion:reduce){.pg-in.pg-r,.pg-in.pg-l,.pg-stagger>*,.ptr.spin{animation:none}}
+/* unlockable backgrounds (chosen on My journey) */
+html[data-bg="sunrise"] body{background-image:radial-gradient(70rem 40rem at 10% -10%,color-mix(in srgb,#f59e0b 24%,transparent),transparent 60%),radial-gradient(60rem 40rem at 100% 0,color-mix(in srgb,#fb7185 18%,transparent),transparent 60%);background-attachment:fixed}
+html[data-bg="ocean"] body{background-image:radial-gradient(70rem 40rem at 0 -10%,color-mix(in srgb,#22d3ee 22%,transparent),transparent 60%),radial-gradient(60rem 50rem at 100% 100%,color-mix(in srgb,#2563eb 20%,transparent),transparent 60%);background-attachment:fixed}
+html[data-bg="forest"] body{background-image:radial-gradient(70rem 40rem at 100% -10%,color-mix(in srgb,#22c55e 22%,transparent),transparent 60%),radial-gradient(60rem 50rem at 0 100%,color-mix(in srgb,#166534 22%,transparent),transparent 60%);background-attachment:fixed}
+html[data-bg="galaxy"] body{background-image:radial-gradient(60rem 40rem at 20% -10%,color-mix(in srgb,#8b5cf6 26%,transparent),transparent 60%),radial-gradient(50rem 40rem at 100% 80%,color-mix(in srgb,#ec4899 18%,transparent),transparent 60%),radial-gradient(2px 2px at 20% 30%,rgba(255,255,255,.5),transparent),radial-gradient(2px 2px at 70% 60%,rgba(255,255,255,.4),transparent);background-attachment:fixed}
+html[data-bg="gold"] body{background-image:radial-gradient(70rem 40rem at 50% -15%,color-mix(in srgb,#facc15 26%,transparent),transparent 60%),radial-gradient(60rem 40rem at 0 100%,color-mix(in srgb,#b45309 18%,transparent),transparent 60%);background-attachment:fixed}
+/* Lite mode (Data saver on, or a very slow connection): the same app, with nothing decorative running */
+.lite *,.lite *::before,.lite *::after{animation-duration:.001s!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.001s!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.lite body{background-image:none!important}
+.lite .jr-hero::before,.lite .ux-hero-blob{display:none}
+.lite .jr-hero,.lite .jr-card,.lite .jr-tile,.lite .eg-card,.lite .eg-today,.lite .eg-chip,.lite .ptr{background:var(--surface)!important}

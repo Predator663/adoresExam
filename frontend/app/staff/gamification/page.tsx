@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import EngagementBoard from "@/components/EngagementBoard";
 import { ProfilePhoto } from "@/components/PhotoPicker";
 import Shell from "@/components/Shell";
 import { Bar, CountUp, ErrorNote, Modal, useLoad } from "@/components/ui";
@@ -227,6 +228,7 @@ export default function GamificationPage() {
             <Podium top={o.top} open={setOpen} />
             <div className="gm-two"><Levels levels={o.levels} /><Tiers t={o.tier_totals} /></div>
             <div className="card gm-card"><Pulse days={o.daily_xp} title="XP given each day, whole school" /></div>
+            <EngagementBoard />
             <Badges rows={o.badges} />
             <Finder open={setOpen} />
           </>

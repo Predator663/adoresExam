@@ -15,8 +15,8 @@ from core.models import SchoolSettings, audit
 from core.pagination import envelope, page_params, paginate, wants_page
 from exams.views import _visible_result_or_404
 from questions.models import Question
-from . import admintour, adminstats, catalog, rules, services, tournaments as tour_svc
-from .models import AVATARS, FRAMES, GamificationSettings
+from . import admintour, adminstats, catalog, engage, rules, services, tournaments as tour_svc
+from .models import AVATAR_LEVELS, AVATARS, FRAMES, GamificationSettings
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +78,48 @@ def my_xp(request):
     return Response(services.xp_history(request.user, limit, offset))
 
 
+@api_view(["GET"])
+@permission_classes([IsStudent])
+def my_journey(request):
+    """The profile progress page: level road, learning calendar, totals."""
+    return Response(services.journey(request.user, services.config(), lang_of(request.user)))
+
+
+@api_view(["GET"])
+@permission_classes([IsStudent])
+def my_engage(request):
+    """Home extras in one call: daily ring, chest, weekly quests, season, class goal, rival."""
+    return Response(engage.home(request.user))
+
+
+@api_view(["POST"])
+@permission_classes([IsStudent])
+def chest_open(request):
+    try:
+        return Response(engage.open_chest(request.user))
+    except services.GamificationError as e:
+        return _err(e)
+
+
+@api_view(["POST"])
+@permission_classes([IsStudent])
+def quest_claim(request, quest_id):
+    try:
+        return Response(engage.claim_quest(request.user, quest_id))
+    except services.GamificationError as e:
+        return _err(e)
+
+
+@api_view(["POST"])
+@permission_classes([IsStudent])
+def tournament_react(request, tid):
+    try:
+        engage.react(tid, request.user, str(request.data.get("sticker", "")))
+        return Response(tour_svc.detail(tid, request.user))
+    except services.GamificationError as e:
+        return _err(e)
+
+
 @api_view(["GET", "PATCH"])
 @permission_classes([IsStudent])
 def my_profile(request):
@@ -88,6 +130,9 @@ def my_profile(request):
         if "avatar" in d:
             if d["avatar"] not in AVATARS:
                 raise ValidationError({"avatar": "Choose one of the avatars in the list."})
+            need = AVATAR_LEVELS.get(d["avatar"], 1)
+            if need > services.level_payload(services.total_xp(request.user), services.config())["level"]:
+                raise ValidationError({"avatar": f"This avatar unlocks at level {need}."})
             profile.avatar = d["avatar"]
         if "display_name" in d:
             name = " ".join(str(d["display_name"]).split())
@@ -387,6 +432,20 @@ def gamification_settings(request):
 def admin_overview(request):
     """The whole school at a glance: top three, how levels and badges are spread, XP over the last two weeks."""
     return Response(adminstats.overview())
+
+
+@api_view(["GET"])
+@permission_classes([IsAdminRole])
+def admin_engagement(request):
+    """Which parts of the app students use, and which badges nobody has earned yet."""
+    return Response(adminstats.engagement())
+
+
+@api_view(["GET"])
+@permission_classes([IsStudent])
+def my_recap(request):
+    """My week so far, for the Sunday recap."""
+    return Response(engage.recap(request.user))
 
 
 @api_view(["GET"])

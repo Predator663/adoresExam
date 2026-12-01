@@ -40,3 +40,10 @@
 .pz-goal-n{font-size:1.05rem}
 .pz-goal-msg{font-weight:600}
 .pz-goalcard.done{border-color:var(--primary)}
+.fr-ocean::before{background:linear-gradient(160deg,#67e8f9,#0ea5e9 55%,#1d4ed8);animation:fr-glow 3s ease-in-out infinite}
+.fr-emerald::before{background:linear-gradient(135deg,#6ee7b7,#059669 60%,#064e3b);animation:fr-glow 3.2s ease-in-out infinite}
+.fr-galaxy::before{background:conic-gradient(from 0deg,#312e81,#7c3aed,#ec4899,#38bdf8,#312e81);animation:fr-spin 9s linear infinite;inset:-5px}
+.fr-diamond::before{background:conic-gradient(from 45deg,#e0f2fe,#a5f3fc,#fff,#c4b5fd,#e0f2fe);animation:fr-spin 5s linear infinite;inset:-5px}
+.fr-legend::before{background:conic-gradient(from 0deg,#fde047,#f97316,#ef4444,#fde047);animation:fr-spin 3s linear infinite;inset:-6px}
+.fr-legend::after{right:auto;left:50%;top:-15px;bottom:auto;transform:translateX(-50%);font-size:1.1rem}
+@media (prefers-reduced-motion:reduce){.fr-ocean::before,.fr-emerald::before,.fr-galaxy::before,.fr-diamond::before,.fr-legend::before,.fr-aurora::before{animation:none}}

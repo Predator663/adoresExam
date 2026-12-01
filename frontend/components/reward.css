@@ -64,3 +64,11 @@
 @keyframes rb-spark{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0}}
 @media (prefers-reduced-motion:reduce){.rb,.rb *{animation:none!important}.rb-flash,.rb-rays,.rb-wave,.rb-sparks{display:none}.rb-tilt{transform:none}}
 .rb.calm .rb-tilt{transform:none}
+.rb-unlocks{display:grid;gap:.25rem;justify-items:center;margin:.5rem 0 .2rem}
+.rb-unlocks small{opacity:.8;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
+.rb-unlocks span{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}
+.rb-unlocks i{font-style:normal;font-size:1.7rem;display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
+  animation:rb-pop .45s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes rb-pop{from{transform:scale(0) rotate(-40deg);opacity:0}to{transform:none;opacity:1}}
+.rb-try{display:inline-block;margin:.4rem 0;padding:.4rem 1rem;border-radius:999px;border:1px solid rgba(255,255,255,.5);color:inherit;text-decoration:none;font-weight:700;font-size:.9rem}
+.rb.calm .rb-unlocks i{animation:none}

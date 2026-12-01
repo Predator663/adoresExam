@@ -112,7 +112,7 @@ export default function Settings() {
         {student && prof ? (
           <Block id="profile" n={0} icon="users" title={t("my_profile")} hint={t("profile_hint")} h={150}>
             <Row title={t("pick_avatar")} stack>
-              <div className="sx-avatars">{prof.avatars.map((a: string) => <label key={a} className={`sx-avatar ${prof.avatar === a ? "on" : ""}`}><input type="radio" name="avatar" checked={prof.avatar === a} onChange={() => patch({ avatar: a })} aria-label={a} /><span aria-hidden>{AVATAR_EMOJI[a]}</span>{prof.avatar === a && <i aria-hidden><Icon n="check" size={13} /></i>}</label>)}</div>
+              <div className="sx-avatars">{prof.avatars.map((a: string) => { const need = prof.avatar_levels?.[a] || 1, locked = need > (prof.level || 1); return <label key={a} className={`sx-avatar ${prof.avatar === a ? "on" : ""} ${locked ? "locked" : ""}`} title={locked ? L(`Unlocks at level ${need}`, `Hufunguka ngazi ya ${need}`) : undefined}><input type="radio" name="avatar" disabled={locked} checked={prof.avatar === a} onChange={() => patch({ avatar: a })} aria-label={a} /><span aria-hidden>{locked ? "🔒" : AVATAR_EMOJI[a]}</span>{locked && <small className="sx-av-lv" aria-hidden>{need}</small>}{prof.avatar === a && <i aria-hidden><Icon n="check" size={13} /></i>}</label>; })}</div>
             </Row>
             <Row title={t("display_name")} hint={t("display_name_hint")} stack>
               <input className="input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} onBlur={() => name !== prof.display_name && patch({ display_name: name })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
@@ -135,7 +135,7 @@ export default function Settings() {
           <Block id="learn" n={2} icon="zap" title={L("Sounds and data", "Sauti na data")} hint={L("Kept on this phone only.", "Huhifadhiwa kwenye simu hii tu.")} h={200}>
             <Row title={L("Sounds", "Sauti")} hint={L("Little pops and chimes in games and practice.", "Sauti ndogo kwenye michezo na mazoezi.")}><Switch label={L("Sounds", "Sauti")} on={soundOn} onChange={(b) => { setSoundOn(b); setFlag("amani_sound", b); flash(t("saved")); }} /></Row>
             <Row title={L("Vibration", "Mtetemo")} hint={L("A small buzz when you answer. Not on every phone.", "Mtetemo mdogo unapojibu. Si kila simu.")}><Switch label={L("Vibration", "Mtetemo")} on={hapOn} onChange={(b) => { setHapOn(b); setFlag("amani_haptics", b); if (b) { try { navigator.vibrate?.(20); } catch { /* ignore */ } } flash(t("saved")); }} /></Row>
-            <Row title={t("ds_title")} hint={t("ds_hint")}><Switch label={t("ds_on")} on={saverOn} onChange={(b) => { setSaverOn(b); setDataSaver(b); flash(t("saved")); }} /></Row>
+            <Row title={t("ds_title")} hint={`${t("ds_hint")} ${L("Also turns off blur, looping animations and background loading, so the app is lighter on slow phones.", "Pia huzima ukungu, michezo ya mwendo na upakiaji wa nyuma, ili programu iwe nyepesi kwenye simu dhaifu.")}`}><Switch label={t("ds_on")} on={saverOn} onChange={(b) => { setSaverOn(b); setDataSaver(b); flash(t("saved")); }} /></Row>
           </Block>
         ) : (
           <Block id="learn" n={2} icon="pencil" title="Writing questions" hint="Kept on this device." h={200}>

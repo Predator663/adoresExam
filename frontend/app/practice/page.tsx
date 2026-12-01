@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import DailyCard from "@/components/daily";
 import Listen from "@/components/Listen";
 import OfflinePlay from "@/components/OfflinePractice";
@@ -91,11 +91,18 @@ export default function Practice() {
     window.addEventListener("online", sync); window.addEventListener("offline", sync);
     return () => { window.removeEventListener("online", sync); window.removeEventListener("offline", sync); };
   }, [subs.loading]);
-  async function start(id: number) {
+  async function start(id: number, topic?: string) {
     setErr(""); setBusy(id);
-    try { setGame({ st: await api<PState>("/practice/start/", { body: { subject_id: id, count, adaptive: smart } }), id }); } catch (e: any) { setErr(e.message); }
+    try { setGame({ st: await api<PState>("/practice/start/", { body: { subject_id: id, count, adaptive: smart, ...(topic ? { topic } : {}) } }), id }); } catch (e: any) { setErr(e.message); }
     setBusy(null);
   }
+  const auto = useRef(false);  // "Practise this topic" links from My journey: /practice/?subject=3&topic=Algebra starts that quiz at once
+  useEffect(() => {
+    if (auto.current || subs.loading) return;
+    auto.current = true;
+    const q = new URLSearchParams(location.search), sid = Number(q.get("subject"));
+    if (sid > 0 && navigator.onLine) { history.replaceState(null, "", "/practice/"); start(sid, q.get("topic") || undefined); }
+  }, [subs.loading]);  // eslint-disable-line react-hooks/exhaustive-deps
   async function startDaily() {
     setErr(""); setBusy(-1);
     try { setGame({ st: await api<PState>("/practice/daily/", { body: {} }), id: 0, daily: true }); } catch (e: any) { setErr(e.message); }

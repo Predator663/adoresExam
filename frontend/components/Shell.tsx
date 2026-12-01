@@ -11,6 +11,10 @@ import { useAppName } from "@/lib/brand";
 import type { ExamCard } from "@/lib/types";
 import A11yPanel from "./A11yPanel";
 import Footer from "./Footer";
+import FluidUx from "./FluidUx";
+import { navDir } from "@/lib/fluid";
+import { applyBg } from "@/lib/themes";
+import { applyLite } from "@/lib/lite";
 import { isProctoring } from "@/lib/proctor";
 import Icon from "./Icon";
 import Logo from "./Logo";
@@ -102,6 +106,15 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
   const msgs = useMessages(!!user);
   const focus = !!bare && !path.startsWith("/staff");  // exam, first password, demo: no menus, nothing to distract
   const side = !!user && !focus;
+  const prevPath = useRef(path), dirRef = useRef<"" | "pg-r" | "pg-l">("");
+  if (prevPath.current !== path) { dirRef.current = navDir(prevPath.current, path); prevPath.current = path; }
+  const dir = isStudent ? dirRef.current : "";
+  useEffect(() => {  // Lite mode follows the Data saver switch
+    applyLite();
+    window.addEventListener("amani:datasaver", applyLite);
+    return () => window.removeEventListener("amani:datasaver", applyLite);
+  }, []);
+  useEffect(() => { if (isStudent) applyBg(); }, [isStudent]);  // her chosen background, if she unlocked and picked one
 
   // Student screens feel instant: touching or hovering a menu item starts loading its data before the tap lands, and every tap on a
   // button, tab or menu item gives a tiny haptic tick (the Haptics switch in Settings turns it off). Not during an exam.
@@ -171,7 +184,7 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
   const student: Group[] = [
     { items: [
       { href: "/", icon: "home", label: t("nav_home") }, { href: "/results/", icon: "chart", label: t("nav_results") },
-      { href: "/practice/", icon: "pencil", label: t("nav_practice") }, { href: "/badges/", icon: "medal", label: t("nav_badges") },
+      { href: "/practice/", icon: "pencil", label: t("nav_practice") }, { href: "/badges/", icon: "medal", label: t("nav_badges") }, { href: "/me/", icon: "star", label: lang === "sw" ? "Safari yangu" : "My journey" },
       { href: "/leaderboard/", icon: "trophy", label: t("leaderboard") }, { href: "/tournaments/", icon: "zap", label: t("nav_tournaments") }, { href: "/progress/", icon: "trend", label: t("my_analytics") } ] },
     { title: t("nav_more"), items: [
       { href: "/notifications/", icon: "bell", label: t("notifications") }, { href: "/messages/", icon: "mail", label: t("messages") },
@@ -202,6 +215,7 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
       {isStudent && <AnnouncementToast />}
       {user?.role === "teacher" && <ReturnedExamPopup />}
       {isStudent && <ScreenGuard />}
+      {isStudent && !focus && <FluidUx />}
       <a href="#main" className="skip">{t("skip_to_content")}</a>
       {side && (
         <>
@@ -255,7 +269,7 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
           </div>
         </header>
         <main id="main" className="page" tabIndex={-1}>
-          <div key={path} className="pg-in">
+          <div key={path} className={`pg-in ${dir}`}>
             {title && <h1 className="page-title">{title}</h1>}
             {children}
           </div>

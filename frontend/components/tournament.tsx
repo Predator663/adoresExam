@@ -10,6 +10,7 @@ import { AVATAR_EMOJI } from "@/lib/emoji";
 import { useMine } from "@/lib/mine";
 import { InviteSection } from "@/components/TournamentInvites";
 import { useSession } from "@/lib/session";
+import { sfx } from "@/lib/sfx";
 import type { Question } from "@/lib/types";
 
 const TXT = {
@@ -85,7 +86,7 @@ type Row = { prompt: string; me: number; opponent: number; me_ms: number; oppone
 type Tour = {
   id: number; subject: string; status: string; question_count: number; seconds_per_question: number; expires_at: string; created_at?: string; stakes?: Stakes; role: string; me: Person; opponent: Person;
   can_play: boolean; can_decline: boolean; can_cancel: boolean;
-  result?: { outcome: string; how: string; me: { correct: number; total: number; time_ms: number; xp: number; penalty?: number; win_pct?: number } | null; opponent: { correct: number; total: number; time_ms: number } | null; badges: { name: string; tier_label: string }[]; questions?: Row[] };
+  result?: { outcome: string; how: string; me: { correct: number; total: number; time_ms: number; xp: number; penalty?: number; win_pct?: number } | null; opponent: { correct: number; total: number; time_ms: number } | null; badges: { name: string; tier_label: string }[]; questions?: Row[]; reactions?: { me: string; opponent: string } };
 };
 type Cur = { index: number; total: number; seconds_total: number; seconds_left: number; question: Question };
 
@@ -317,6 +318,31 @@ function Run({ id, first, tour, finish }: { id: number; first: Cur; tour: Tour; 
 
 /* ----------------------------------------------------------------------------------------------- result */
 
+const STICKERS: [string, string, string][] = [["clap", "👏", "Clap"], ["fire", "🔥", "Fire"], ["muscle", "💪", "Strong"], ["wow", "😮", "Wow"], ["gg", "🤝", "Good game"], ["smile", "😄", "Smile"]];
+const STICKER_EMOJI = Object.fromEntries(STICKERS.map(([k, e]) => [k, e])) as Record<string, string>;
+
+/** One preset sticker per player after a duel: a friendly reaction with no free text to moderate. */
+function Stickers({ t }: { t: Tour }) {
+  const { lang } = useSession();
+  const [mine, setMine] = useState(t.result?.reactions?.me || ""), [theirs, setTheirs] = useState(t.result?.reactions?.opponent || ""), [busy, setBusy] = useState(false);
+  if (t.status !== "finished") return null;
+  async function send(k: string) {
+    if (busy) return;
+    setBusy(true); sfx.pick();
+    try { const r = await api<Tour>(`/tournaments/${t.id}/react/`, { method: "POST", body: { sticker: k } }); setMine(r.result?.reactions?.me || k); setTheirs(r.result?.reactions?.opponent || ""); } catch { /* the buttons stay: she can try again */ }
+    setBusy(false);
+  }
+  return (
+    <div className="card tn-stickers">
+      <h3>{lang === "sw" ? "Tuma kibandiko" : "Send a sticker"}</h3>
+      <div className="tn-st-row" role="group" aria-label={lang === "sw" ? "Vibandiko" : "Stickers"}>
+        {STICKERS.map(([k, e, n]) => <button key={k} type="button" className={`tn-st ${mine === k ? "on" : ""}`} disabled={busy} aria-pressed={mine === k} aria-label={n} onClick={() => send(k)}>{e}</button>)}
+      </div>
+      {theirs && <p className="small"><span className="tn-st-got" aria-hidden>{STICKER_EMOJI[theirs] || "🙂"}</span> {lang === "sw" ? `${t.opponent.name} alikutumia kibandiko` : `${t.opponent.name} sent you a sticker`}</p>}
+    </div>
+  );
+}
+
 function Result({ t, again }: { t: Tour; again: () => void }) {
   const { d, f } = useT();
   const r = t.result!;
@@ -344,6 +370,7 @@ function Result({ t, again }: { t: Tour; again: () => void }) {
               <span className={`mk ${q.opponent >= 0.9999 ? "ok" : "no"}`} aria-label={t.opponent.name}>{q.opponent >= 0.9999 ? "✓" : q.opponent > 0 ? "½" : "✗"} <small>{secs(q.opponent_ms)}</small></span></div>
           ))}</div>
       )}
+      <Stickers t={t} />
       <div className="row"><button className="btn primary" onClick={again}>⚔️ {d.rematch}</button></div>
     </>
   );

@@ -34,6 +34,15 @@ DEFAULT_LEVELS = [
     {"level": 5, "name": "Star", "name_sw": "Nyota", "xp": 2000},
     {"level": 6, "name": "Champion", "name_sw": "Bingwa", "xp": 3500},
     {"level": 7, "name": "Genius", "name_sw": "Kipanga", "xp": 5000},
+    # levels 8-15: for students who keep going (the first seven are unchanged, so nobody loses a level)
+    {"level": 8, "name": "Master", "name_sw": "Mtaalamu", "xp": 7000},
+    {"level": 9, "name": "Sage", "name_sw": "Mwenye Hekima", "xp": 9500},
+    {"level": 10, "name": "Prodigy", "name_sw": "Kipaji Maalum", "xp": 12500},
+    {"level": 11, "name": "Legend", "name_sw": "Gwiji", "xp": 16000},
+    {"level": 12, "name": "Mythic", "name_sw": "Hadithi", "xp": 20000},
+    {"level": 13, "name": "Titan", "name_sw": "Jabari", "xp": 25000},
+    {"level": 14, "name": "Immortal", "name_sw": "Daima", "xp": 31000},
+    {"level": 15, "name": "Grandmaster", "name_sw": "Mkuu wa Wakuu", "xp": 38000},
 ]
 
 STREAK_MILESTONES = (3, 7, 14, 30)

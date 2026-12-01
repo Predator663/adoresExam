@@ -138,3 +138,11 @@
 :root[data-theme=dark] .an-from{color:#fcd34d}
 @media (prefers-reduced-motion:reduce){.an-pop,.an-pop.out,.an-ico{animation:none}}
 .reduce-motion .an-pop,.reduce-motion .an-pop.out,.reduce-motion .an-ico{animation:none}
+.tn-st-row{display:flex;gap:.5rem;flex-wrap:wrap}
+.tn-st{width:2.9rem;height:2.9rem;border-radius:50%;border:1px solid var(--border);background:var(--surface);font-size:1.5rem;line-height:1;cursor:pointer;transition:transform .15s}
+.tn-st:hover{transform:translateY(-2px) scale(1.08)}
+.tn-st:active{transform:scale(.92)}
+.tn-st.on{border-color:var(--primary);background:var(--soft);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 25%,transparent)}
+.tn-st-got{font-size:1.4rem;display:inline-block;animation:tn-st-pop .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes tn-st-pop{from{transform:scale(0) rotate(-30deg)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.tn-st-got{animation:none}.tn-st{transition:none}}

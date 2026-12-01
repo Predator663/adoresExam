@@ -33,7 +33,7 @@ class ExamRewardTests(AnalyticsBase):
         kinds = {x["kind"]: x["points"] for x in d["rewards"]["xp"]}
         self.assertEqual(kinds, {"submit": 50, "early": 10, "score": 100, "perfect": 100})  # SRS 5.1
         self.assertEqual(d["rewards"]["xp_total"], 260)
-        self.assertEqual({b["code"] for b in d["rewards"]["badges"]}, {"first_steps", "perfect_score", "steady_pace", "subject_star"})  # 100% is also the top grade (SRS 5.4)
+        self.assertEqual({b["code"] for b in d["rewards"]["badges"]}, {"first_steps", "perfect_score", "steady_pace", "subject_star", "ace_student"})  # 100% is also the top grade (SRS 5.4)
         c.get(f"/api/results/{self.aid}/")  # opening it again pays nothing more
         self.assertEqual(services.total_xp(self.amina), 260)
         self.assertEqual(ExamRewardMark.objects.filter(user=self.amina).count(), 1)
@@ -355,6 +355,23 @@ class AdminSettingsAndEngagementTests(AnalyticsBase):
         e = self.client_for(self.admin).get("/api/analytics/school/").json()["engagement"]
         self.assertEqual((e["students"], e["active_last_7_days"]), (2, 1))
         self.assertGreater(e["total_xp"], 0)
+
+
+class JourneyTests(AnalyticsBase):
+    def test_journey_and_avatar_lock(self):
+        c = self.client_for(self.amina)
+        j = c.get("/api/gamification/journey/").json()
+        self.assertEqual(j["level"]["level"], 1)
+        self.assertGreaterEqual(len(j["levels"]), 15)
+        self.assertEqual(j["stats"]["badges_earned"], 0)
+        self.assertEqual(c.patch("/api/gamification/profile/", {"avatar": "dragon"}, format="json").status_code, 400)
+        self.assertEqual(c.patch("/api/gamification/profile/", {"avatar": "owl"}, format="json").status_code, 200)
+        self.make_exam(self.maths, picks={self.amina: ["b", "b"]})
+        services.reward_pending_for(self.amina)
+        j = c.get("/api/gamification/journey/").json()
+        self.assertEqual(j["stats"]["exams_completed"], 1)
+        self.assertGreaterEqual(len(j["days"]), 1)
+        self.assertEqual(self.client_for(self.teacher).get("/api/gamification/journey/").status_code, 403)
 
 
 class LanguageTests(AnalyticsBase):
