@@ -74,3 +74,39 @@
 .jr-bg:disabled i{filter:grayscale(.8)}
 a.jr-tp{text-decoration:none;color:inherit;cursor:pointer}
 a.jr-tp:active{transform:scale(.95)}
+/* phones: nothing may be wider than the screen; rails scroll inside their own card */
+.jr{grid-template-columns:minmax(0,1fr)}
+.jr>*{min-width:0}
+.jr-road{padding-top:.9rem;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.jr-shelf{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.jr-cal{grid-auto-columns:minmax(0,1fr);gap:clamp(2px,.8vw,4px);overflow:visible}
+.jr-d{width:100%;border-radius:clamp(2px,.8vw,4px)}
+.jr-actions .btn{min-height:44px}
+@media (max-width:520px){
+  .jr{gap:.8rem}
+  .jr-hero{border-radius:20px;padding:1rem .85rem;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  .jr-hero::before{width:90%}
+  .jr-top{gap:.7rem}
+  .jr-who{flex:1 1 0;min-width:9rem}
+  .jr-name{font-size:1.15rem}
+  .jr-title{font-size:.78rem;padding:.12rem .55rem}
+  .jr-actions{flex:1 0 100%;display:grid;grid-template-columns:1fr 1fr}
+  .jr-actions .btn{justify-content:center;width:100%;padding-inline:.5rem}
+  .jr-xpbar .cap{flex-wrap:wrap;font-size:.75rem}
+  .jr-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+  .jr-tile{padding:.65rem .4rem;border-radius:16px;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .jr-tile b{font-size:1.3rem}
+  .jr-tile:hover{transform:none}
+  .jr-card{border-radius:18px;padding:.85rem .75rem;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .jr-card h2{font-size:1rem;display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
+  .jr-lv{flex-basis:7.2rem;padding:.6rem .4rem}
+  .jr-lv.now{transform:translateY(-2px) scale(1.02)}
+  .jr-bd{flex-basis:5rem}
+  .jr-bgs{grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
+  .jr-bg small{font-size:.68rem;text-align:center;overflow-wrap:anywhere}
+  .jr-tp{font-size:.74rem;padding:.3rem .55rem;min-height:32px}
+  .jr-focus{display:block;padding:.4rem 0}
+  .jr-ms-h{flex-wrap:wrap}
+}
+@media (max-width:340px){.jr-tiles{grid-template-columns:1fr 1fr}.jr-name{font-size:1.05rem}}
+@media (min-width:360px) and (max-width:520px){.jr-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.jr-tile span{font-size:.7rem}}
