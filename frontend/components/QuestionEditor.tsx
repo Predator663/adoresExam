@@ -26,7 +26,7 @@ export type S = {
   // matching: layout and marking
   mLeftStyle: LeftStyle; mRightStyle: RightStyle; mLeftTitle: string; mRightTitle: string; mShuffle: boolean; mUnique: boolean; mPartial: "" | "all" | "per_pair";
   // fill in the blank: answer box and marking
-  fCase: boolean; fPunct: boolean; fUnit: string; fHint: string; fInput: "text" | "number"; fWidth: "short" | "medium" | "long";
+  fCase: boolean; fPunct: boolean; fExact: boolean; fLenient: boolean; fUnit: string; fHint: string; fInput: "text" | "number"; fWidth: "short" | "medium" | "long";
   // fill in the blanks (several): one answer line per blank, typed or word bank, extra wrong words, marks
   fmAns: string[]; fmMode: "type" | "bank"; fmWords: string; fmPartial: "" | "all" | "per_blank";
   // seconds a student may spend on this question in an exam; null = the suggested time for its type
@@ -38,7 +38,7 @@ export const blank = (n = 4): Item[] => Array.from({ length: n }, () => ({ id: u
 export const fresh = (): S => ({ subject: "", form_level: 1, topic: "", subtopic: "", difficulty: "medium", marks: 1, language: "en", qtype: "mcq_single", practice_eligible: true, prompt: "", explanation: "",
   options: blank(4), correct: [], tf: null, left: blank(3), right: blank(3), pairs: {}, accepted: "", numValue: "", numTol: "0", items: blank(3),
   mLeftStyle: "roman", mRightStyle: "LETTER", mLeftTitle: "", mRightTitle: "", mShuffle: true, mUnique: false, mPartial: "",
-  fCase: false, fPunct: false, fUnit: "", fHint: "", fInput: "text", fWidth: "medium", fmAns: [], fmMode: "type", fmWords: "", fmPartial: "", timeLimit: null });
+  fCase: false, fPunct: false, fExact: false, fLenient: false, fUnit: "", fHint: "", fInput: "text", fWidth: "medium", fmAns: [], fmMode: "type", fmWords: "", fmPartial: "", timeLimit: null });
 const fromApi = (q: any): S => {
   const s = fresh();
   Object.assign(s, { subject: String(q.subject), form_level: q.form_level, topic: q.topic, subtopic: q.subtopic, difficulty: q.difficulty, marks: q.marks, language: q.language, qtype: q.qtype, practice_eligible: q.practice_eligible, prompt: q.prompt, explanation: q.explanation });
@@ -53,12 +53,12 @@ const fromApi = (q: any): S => {
   if (q.qtype === "mcq_single") s.correct = [q.answer.correct]; if (q.qtype === "mcq_multi") s.correct = q.answer.correct;
   if (q.qtype === "true_false") s.tf = q.answer.correct;
   if (q.qtype === "fill_blank") { s.accepted = (q.answer.accepted || []).join("\n"); if (q.answer.numeric) { s.numValue = String(q.answer.numeric.value); s.numTol = String(q.answer.numeric.tolerance); }
-    Object.assign(s, { fCase: !!q.answer.case_sensitive, fPunct: !!q.answer.ignore_punct, fUnit: q.content?.unit || "", fHint: q.content?.hint || "", fInput: q.content?.input === "number" ? "number" : "text", fWidth: q.content?.width || "medium" }); }
+    Object.assign(s, { fCase: !!q.answer.case_sensitive, fPunct: !!q.answer.ignore_punct, fExact: !!q.answer.exact, fLenient: !!q.answer.lenient, fUnit: q.content?.unit || "", fHint: q.content?.hint || "", fInput: q.content?.input === "number" ? "number" : "text", fWidth: q.content?.width || "medium" }); }
   s.timeLimit = typeof q.time_limit_seconds === "number" ? q.time_limit_seconds : null;
   if (q.qtype === "fill_multi") {
     const ids: string[] = (q.content?.blanks || []).map((b: any) => b.id);
     Object.assign(s, { prompt: fromTokens(q.prompt || ""), fmAns: ids.map((id) => (q.answer?.blanks?.[id]?.accepted || []).join("; ")), fmMode: q.content?.mode === "bank" ? "bank" : "type",
-      fmWords: (q.answer?.distractors || []).join(", "), fmPartial: q.answer?.partial || "", fCase: !!q.answer?.case_sensitive, fPunct: !!q.answer?.ignore_punct, fHint: q.content?.hint || "", fWidth: q.content?.width || "medium" });
+      fmWords: (q.answer?.distractors || []).join(", "), fmPartial: q.answer?.partial || "", fCase: !!q.answer?.case_sensitive, fPunct: !!q.answer?.ignore_punct, fExact: !!q.answer?.exact, fLenient: !!q.answer?.lenient, fHint: q.content?.hint || "", fWidth: q.content?.width || "medium" });
   }
   return s;
 };
@@ -80,14 +80,14 @@ export function build(s: S) {
   }
   if (s.qtype === "fill_blank") {
     content = { unit: s.fUnit || "", hint: s.fHint || "", input: s.fInput || "text", width: s.fWidth || "medium" };
-    answer = { accepted: s.accepted.split("\n").map((x) => x.trim()).filter(Boolean), numeric: s.numValue !== "" ? { value: Number(s.numValue), tolerance: Number(s.numTol || 0) } : null, case_sensitive: !!s.fCase, ignore_punct: !!s.fPunct };
+    answer = { accepted: s.accepted.split("\n").map((x) => x.trim()).filter(Boolean), numeric: s.numValue !== "" ? { value: Number(s.numValue), tolerance: Number(s.numTol || 0) } : null, case_sensitive: !!s.fCase, ignore_punct: !!s.fPunct, exact: !!s.fExact, lenient: !!s.fLenient };
   }
   if (s.qtype === "fill_multi") {
     const n = blankCount(s.prompt), ans = Array.from({ length: n }, (_, i) => splitAlt(s.fmAns[i] || "")), extra = splitWords(s.fmWords);
     const words = [...ans.map((a) => a[0] || ""), ...extra];
     content = { blanks: ans.map((_, i) => ({ id: String(i + 1) })), mode: s.fmMode, hint: s.fHint || "", width: s.fWidth || "medium",
       bank: s.fmMode === "bank" ? words.map((w, i) => ({ id: `w${i + 1}`, text: w })) : [] };  // the server rebuilds the bank itself; this copy drives the preview
-    answer = { blanks: Object.fromEntries(ans.map((a, i) => [String(i + 1), { accepted: a }])), distractors: s.fmMode === "bank" ? extra : [], case_sensitive: !!s.fCase, ignore_punct: !!s.fPunct, partial: s.fmPartial || null };
+    answer = { blanks: Object.fromEntries(ans.map((a, i) => [String(i + 1), { accepted: a }])), distractors: s.fmMode === "bank" ? extra : [], case_sensitive: !!s.fCase, ignore_punct: !!s.fPunct, exact: !!s.fExact, lenient: !!s.fLenient, partial: s.fmPartial || null };
   }
   if (s.qtype === "ordering") { content = { items: enc(s.items) }; answer = {}; }
   return { subject: Number(s.subject), form_level: s.form_level, topic: s.topic, subtopic: s.subtopic, difficulty: s.difficulty, marks: s.marks, language: s.language, qtype: s.qtype,

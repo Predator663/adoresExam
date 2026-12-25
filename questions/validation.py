@@ -95,7 +95,7 @@ def validate_question(qtype, content, answer, prompt=""):
                   "input": "number" if content.get("input") == "number" else "text",
                   "width": content.get("width") if content.get("width") in FILL_WIDTHS else "medium"}
         return layout, {"accepted": accepted, "numeric": numeric,
-                        "case_sensitive": answer.get("case_sensitive") is True, "ignore_punct": answer.get("ignore_punct") is True}
+                        "case_sensitive": answer.get("case_sensitive") is True, "ignore_punct": answer.get("ignore_punct") is True, "exact": answer.get("exact") is True, "lenient": answer.get("lenient") is True}
 
     if qtype == "fill_multi":
         return _fill_multi(content, answer, prompt)
@@ -168,5 +168,5 @@ def _fill_multi(content, answer, prompt):
     return ({"blanks": [{"id": i} for i in ids], "mode": mode, "bank": bank, "hint": _short(content.get("hint"), 120),
              "width": content.get("width") if content.get("width") in FILL_WIDTHS else "medium"},
             {"blanks": blanks, "distractors": extra, "case_sensitive": answer.get("case_sensitive") is True,
-             "ignore_punct": answer.get("ignore_punct") is True, "partial": partial})
+             "ignore_punct": answer.get("ignore_punct") is True, "exact": answer.get("exact") is True, "lenient": answer.get("lenient") is True, "partial": partial})
 

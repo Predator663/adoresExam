@@ -53,6 +53,8 @@ export function FillSettings({ s, up }: { s: S; up: Up }) {
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Answer box and marking</h3>
       <label className="switch"><input type="checkbox" checked={!!s.fCase} onChange={(e) => up({ fCase: e.target.checked })} /> Capital letters must match (HTML is not html)</label>
+      <label className="switch"><input type="checkbox" checked={!!s.fExact} onChange={(e) => up({ fExact: e.target.checked })} /> Exact spelling and punctuation (for grammar questions)</label>
+      <label className="switch"><input type="checkbox" checked={!!s.fLenient} onChange={(e) => up({ fLenient: e.target.checked })} /> Forgive small slips (plurals, a leading “to”, one wrong letter)</label>
       <label className="switch" style={{ marginTop: ".3rem" }}><input type="checkbox" checked={!!s.fPunct} onChange={(e) => up({ fPunct: e.target.checked })} /> Ignore punctuation (e-mail is accepted as email)</label>
       <p className="muted small" style={{ margin: ".2rem 0 .6rem" }}>Extra spaces are always ignored.</p>
       <div className="grid2">
@@ -125,6 +127,8 @@ export function FillMultiEditor({ s, up }: { s: S; up: Up }) {
         {s.fmMode === "type" && (
           <>
             <label className="switch"><input type="checkbox" checked={!!s.fCase} onChange={(e) => up({ fCase: e.target.checked })} /> Capital letters must match</label>
+            <label className="switch"><input type="checkbox" checked={!!s.fExact} onChange={(e) => up({ fExact: e.target.checked })} /> Exact spelling and punctuation (for grammar questions)</label>
+            <label className="switch"><input type="checkbox" checked={!!s.fLenient} onChange={(e) => up({ fLenient: e.target.checked })} /> Forgive small slips (plurals, a leading “to”, one wrong letter)</label>
             <label className="switch" style={{ marginTop: ".3rem" }}><input type="checkbox" checked={!!s.fPunct} onChange={(e) => up({ fPunct: e.target.checked })} /> Ignore punctuation</label>
             <div className="grid2" style={{ marginTop: ".5rem" }}>
               <label className="field"><span>Hint under the passage (optional)</span><input className="input" maxLength={120} value={s.fHint || ""} onChange={(e) => up({ fHint: e.target.value })} /></label>

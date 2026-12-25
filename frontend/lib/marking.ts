@@ -1,5 +1,6 @@
 import type { Question } from "./types";
 
+import { matches } from "./textmatch";
 /** One question inside an offline practice pack (answers included: practice questions are never in an upcoming exam). */
 export type PackQuestion = { id: number; type: Question["type"]; prompt: string; marks: number; content: any; answer: any; explanation: string; topic?: string };
 
@@ -44,8 +45,8 @@ export function fractionCorrect(type: Question["type"], ans: any, response: any,
       return ans.partial === "all" ? 0 : right / keys.length;  // practice gives partial marks unless this question says all-or-nothing
     }
     case "fill_blank": {
-      const cs = !!ans.case_sensitive, ip = !!ans.ignore_punct, text = norm(response, cs, ip);
-      if ((ans.accepted || []).some((a: any) => text === norm(a, cs, ip))) return 1;
+      const cs = !!ans.case_sensitive, ip = !!ans.ignore_punct, exact = !!ans.exact;
+      if (matches(response, ans.accepted || [], cs, exact, !!ans.lenient) || (ip && (ans.accepted || []).some((a: any) => norm(response, cs, ip) === norm(a, cs, ip)))) return 1;
       const n = ans.numeric, v = num(response);
       if (n && v !== null && Math.abs(v - n.value) <= n.tolerance + 1e-9) return 1;
       return 0;
@@ -61,7 +62,8 @@ export function fractionCorrect(type: Question["type"], ans: any, response: any,
         let given = response[id];
         if (given === undefined || given === null || given === "") continue;
         if (content?.mode === "bank") given = bank[given] ?? given;
-        if ((blanks[id].accepted || []).some((a: any) => norm(given, cs, ip) === norm(a, cs, ip))) right++;
+        const ok = blanks[id].accepted || [];
+        if (matches(given, ok, cs, !!ans.exact, !!ans.lenient) || (ip && ok.some((a: any) => norm(given, cs, ip) === norm(a, cs, ip)))) right++;
       }
       if (right === ids.length) return 1;
       return ans.partial === "all" ? 0 : right / ids.length;

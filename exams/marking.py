@@ -1,6 +1,8 @@
 """Automatic marking (BR-01). Pure functions: easy to test, no database access."""
 
 
+from .textmatch import matches
+
 _PUNCT = str.maketrans("", "", ".,;:!?'\"’‘“”-–—()[]{}")
 
 
@@ -66,8 +68,8 @@ def fraction_correct(payload, response, partial=False):
 
     if qtype == "fill_blank":
         cs, ip = bool(ans.get("case_sensitive")), bool(ans.get("ignore_punct"))
-        text = _norm(response, cs, ip)
-        if any(text == _norm(a, cs, ip) for a in ans.get("accepted", [])):
+        accepted, exact = ans.get("accepted", []), bool(ans.get("exact"))
+        if matches(response, accepted, cs, exact, bool(ans.get("lenient"))) or (ip and any(_norm(response, cs, ip) == _norm(a, cs, ip) for a in accepted)):
             return 1.0
         n = ans.get("numeric")
         value = _num(response)
@@ -108,7 +110,8 @@ def _fill_multi_fraction(payload, response, partial):
         if given is None or given == "":
             continue
         given = bank.get(given, given) if (payload.get("content") or {}).get("mode") == "bank" else given
-        if any(_norm(given, cs, ip) == _norm(a, cs, ip) for a in spec.get("accepted", [])):
+        ok = spec.get("accepted", [])
+        if matches(given, ok, cs, bool(ans.get("exact")), bool(ans.get("lenient"))) or (ip and any(_norm(given, cs, ip) == _norm(a, cs, ip) for a in ok)):
             right += 1
     if right == len(blanks):
         return 1.0
