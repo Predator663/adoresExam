@@ -1,0 +1,16 @@
+{% extends "controlroom/base.html" %}
+{% block cr %}
+<h1>School applications</h1>
+<p class="muted">Schools that registered themselves. Nothing is built until you approve. Sign-up page: <code>/register-school/</code> on the web app.</p>
+<div class="grid">
+{% for key, label in tabs %}<a class="card" href="?tab={{ key }}" style="text-decoration:none;{% if tab == key %}outline:2px solid #2563eb{% endif %}"><div class="big">{% if key == 'pending' %}{{ counts.pending }}{% elif key == 'info' %}{{ counts.info }}{% elif key == 'setup' %}{{ counts.setup }}{% elif key == 'active' %}{{ counts.active }}{% elif key == 'failed' %}{{ counts.failed }}{% else %}{{ counts.rejected }}{% endif %}</div><div class="muted">{{ label }}</div></a>{% endfor %}
+</div>
+<form method="get" style="margin:10px 0"><input type="hidden" name="tab" value="{{ tab }}"><input type="text" name="q" value="{{ q }}" placeholder="Search by school, contact, e-mail, region or reference" style="max-width:460px"> <button class="safe">Search</button></form>
+<div class="scroll"><table>
+<tr><th>When</th><th>School</th><th>Contact</th><th>Where</th><th>Students</th><th>Wants address</th><th></th></tr>
+{% for a in rows %}<tr>
+<td>{{ a.submitted_at|date:"Y-m-d H:i" }}</td><td><b>{{ a.school_name }}</b><div class="muted">{{ a.school_type }} {{ a.levels }}</div></td>
+<td>{{ a.contact_name }}<div class="muted">{{ a.email }} {{ a.phone }}</div></td><td>{{ a.region }} {{ a.country }}</td><td>{{ a.expected_students|default:"-" }}</td><td>{{ a.requested_domain|default:"-" }}</td>
+<td><a href="{% url 'controlroom:application' a.pk %}"><b>Open</b></a></td></tr>
+{% empty %}<tr><td colspan="7">Nothing here.</td></tr>{% endfor %}</table></div>
+{% endblock %}

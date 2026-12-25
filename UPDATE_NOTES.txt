@@ -1,0 +1,308 @@
+Amani Exams update: Allow students who missed an exam to sit it (one, several or everyone listed)
+
+Staff > Not submitted: tick students (or "Select all N") and press "Allow to sit". Works for all three kinds of "not submitted":
+  Did not sit     never started, even after the late-entry time. They can start NOW, at any time after the exam began, and get the FULL
+                  exam time (not cut off at the exam's end). Before this update the single-student "Retake" did nothing for these students:
+                  the permission was saved but the late-entry rule still blocked them and their card said "missed".
+  Time ran out    they sit again; the new sitting is the one the report judges.
+  Still writing   they keep their current attempt; they get a second sitting only AFTER they finish it (you must tick a box to confirm).
+One reason is asked for the whole batch (audit log: exam.grant.retake.bulk, with the names). Each student gets ONE permission, used the first time
+she starts: pressing twice never gives two. "Take back permission" cancels permissions not yet used (audit: exam.grant.retake.revoke).
+Allowed students see "Your teacher has allowed you to sit this exam" on their home screen and get a notification (English or Swahili); the exam
+stays on their list however old it is, and a late sitting in progress never drops off the list. The report marks them "Allowed to sit" and counts them.
+Rules that do NOT change: nobody can start before the exam begins; administrators only; only students on that exam; results appear after her
+own deadline plus the usual delay. Parents are not contacted.
+API (administrators):  POST /api/exams/<id>/grant-retakes/  {student_ids:[..], reason}   (max 500)   POST /api/exams/<id>/revoke-retakes/  {student_ids:[..]}
+                       GET /api/exams/not-submitted/ rows now carry retake_allowed; summary carries allowed.   No migrations. No new settings.
+Fixed:   the existing single-student "Retake" (Exams > Extra time or retake) now also works for a student who never started.
+Changed: exams/services.py (start rule)  exams/views.py (card state, list, 2 endpoints)  exams/notsubmitted.py  core/i18n.py
+         frontend/components/NotSubmitted.tsx  ExamBanner.tsx  lib/types.ts  lib/i18n.ts  app/globals.css      New: exams/test_retakes.py
+Tests:   python manage.py test exams.test_retakes  (15 pass).  Rebuild the front end (npm run build).
+
+Amani Exams update: Locked accounts (Super Admin): students, teachers and admins
+
+Administration > Locked accounts (Super Admin only; Admins and teachers do not see it and the API refuses them). Switch between
+Students / Teachers / Admins (each shows its own locked count). Shows every account locked out by wrong passwords (5 wrong tries = 15 minutes), live: refreshes every 15 s, counts each lock down to its automatic end,
+tabs Locked now / Tries used / Everyone affected, search (name, username, index number) and class filter.
+  Unlock / Reset tries  clears the wrong-try counter AND the lock; the student can sign in at once. Her password is unchanged.
+  New password          random starting password (same kind as the credentials sheet), shown ONCE; she is signed out everywhere,
+                        the lock is cleared, she must choose her own password at the next sign-in; she gets the usual notification.
+  Teachers and admins   Unlock and New password work the same; their new password is strong and random (same rule as Staff > Reset
+                        password) and is given one at a time. Bulk Unlock works for any role; bulk New passwords is students only.
+                        Super Admin accounts are never listed, and you cannot change your own account here.
+  Select several        Unlock / New passwords for up to 200 at a time (bulk passwords: Copy all or Download CSV).
+Every change is written to the audit log with the Super Admin's name (login.unlock, login.unlock.bulk, password.reset). The login
+rules themselves are not changed. Archived students are not listed and cannot be changed here.
+No migrations. No new settings.
+API (Super Admin only):  GET /api/lockouts/?role=student|teacher|admin&status=locked|warning|all&q=&class=&page=   POST /api/lockouts/<id>/reset-attempts/
+                         POST /api/lockouts/<id>/reset-password/   POST /api/lockouts/bulk/  {ids:[..], action: reset_attempts|reset_passwords, role}
+New:     accounts/lockouts.py  accounts/test_lockouts.py  frontend/components/LockedAccounts.tsx  frontend/app/staff/lockouts/page.tsx
+Fixed:   Staff > People > Students: "Reset password" (one and many) said "reset to the index number"; it now says a random starting
+         password was issued and shows it once (single) / points to the Username sheet (many).
+Changed: accounts/urls.py  frontend/app/staff/people/page.tsx  frontend/components/Shell.tsx (menu item)  frontend/components/Icon.tsx (2 icons)  frontend/app/globals.css
+Tests:   python manage.py test accounts.test_lockouts  (16 pass).  Rebuild the front end (npm run build).
+
+Amani Exams update: admin search everywhere + "Not submitted" panel with printing
+
+SEARCH (admins): Staff > People > Teachers and Admins now have a search box (name, username, email; every word must match),
+a Status filter, and for teachers "Teaches subject" and "Teaches class". Audit log has a free-text Search (person, action,
+target, details). Settings > classes and subjects have a search box. Students, Parents, Questions, Exams, Messages already had one.
+NOT SUBMITTED (admins): Administration > Not submitted. Pick an exam (running or finished); see who did not sit, who is still
+writing (updates every 15 s while the exam is live) and optionally who was auto-submitted when time ran out. Filter by class
+(click a class bar), search by name / username / index number, sort, and Print (landscape, school header, blank Remarks column),
+PDF or Excel. "Include parent contacts" shows the parents' phone numbers; that is written to the audit log
+(export.not_submitted_parents). Downloads are logged as export.not_submitted.
+No migrations. API (admin only):  GET /api/exams/not-submitted/options/  /  and  /export/?file=pdf|xlsx
+New:     exams/notsubmitted.py  exams/test_not_submitted.py  core/notsubmitted_report.py
+         frontend/components/NotSubmitted.tsx  frontend/app/staff/not-submitted/page.tsx
+Changed: exams/urls.py  accounts/views.py (teacher/admin search)  core/views.py (audit search)  core/results_report.py (small)
+         frontend/app/staff/people/page.tsx  audit/page.tsx  settings/page.tsx  frontend/components/Shell.tsx  frontend/app/globals.css
+Tests:   python manage.py test   (368 pass).  Rebuild the front end (npm run build).
+
+Amani Exams update: "Create all" tab in the exam builder
+
+Exam builder > Select questions > new tab "Create all" (after Question bank). Write every question of the exam on one page:
+animated cards for all six question types, duplicate / move / remove, collapse and expand, live "ready / needs attention" count,
+"Settings for new questions" (form, topic, difficulty, marks) applied to new cards. "Save N questions and add to exam" creates the
+approved questions one by one with a progress bar, ticks each card, adds them to the exam, and keeps any card with a problem open
+with the reason (the others are still saved). Then "Review & preview paper" and the usual Save / Submit. A half-written batch is kept
+on the device and offered back if the tab is closed. Works for a new exam (after "Create exam") and for an existing one you open.
+No backend change, no migration. New: frontend/components/BulkCreate.tsx.
+Changed: frontend/components/ExamBuilder.tsx (tab), frontend/components/QuestionEditor.tsx (only "export" added to 5 helpers),
+frontend/app/globals.css (bk-* styles appended). Rebuild the front end (npm run build).
+
+Amani Exams update: download the school's full results (PDF and Excel)
+
+Admins: Staff > Download results (also a button on School analytics). Filters: whole school / one form / one class, term, subject,
+exam, sort column + direction, size of the top/bottom lists, which parts to include, students with no results. The figures preview
+on screen, then the file is built with the school name, logo, address and headings from Staff > Settings.
+Contents: counts of A, B, C, D, F; divisions; top N and bottom N students; GPA; by subject; by class; full student list.
+No migrations. New API (admin only, audited as export.full_results):
+  GET /api/exports/results-report/options/   /preview/   and   /?file=pdf|xlsx  (same filters on all three)
+GPA: the system had points only (A=1 ... F=5), so GPA is read from the school's own grade scale: A=5 ... F=1, averaged over the
+best N subjects (N = subjects counted for the division). Change fullreport.grade_points_map() if the school wants another GPA.
+New:     analytics/fullreport.py  analytics/test_results_report.py  core/results_report.py
+         frontend/components/ResultsReport.tsx  frontend/app/staff/reports/page.tsx
+Changed: analytics/views.py  analytics/urls.py  frontend/components/Shell.tsx  frontend/app/staff/school/page.tsx  frontend/app/globals.css
+Tests:   python manage.py test analytics.test_results_report   (18 tests; analytics core exams: 95 pass)
+Rebuild the front end (npm run build); frontend/out is the old build.
+
+Amani Exams update: live monitor + student "waiting for results"
+
+Copy these files over your project (same paths):
+  exams/views.py  exams/urls.py  exams/tests.py
+  frontend/components/LiveBoard.tsx   frontend/components/ResultsWaiting.tsx (new)
+  frontend/components/Shell.tsx       frontend/lib/i18n.ts
+  frontend/app/exam/page.tsx          frontend/app/results/page.tsx
+  frontend/app/staff/monitor/page.tsx frontend/app/globals.css
+
+No new migrations. Then:  python manage.py test   (160 tests pass here)
+Rebuild the front end (npm run build) if you serve the static export.
+
+==== Update: anti-cheat proximity detection (Live monitor -> Anti-cheat tab) ====
+New Django app `proctoring` (add "proctoring" to INSTALLED_APPS, already done in config/settings.py) + one migration:
+  python manage.py migrate
+  python manage.py test proctoring exams
+  python -m unittest proctoring.test_geo        (pure-logic tests, no database)
+Daily (cron): python manage.py purge_locations   (removes stored positions of finished exams)
+Settings (env): PROCTORING_ENABLED=1, PROXIMITY_ALERT_METERS=20, LOCATION_STALE_SECONDS=45, PROXIMITY_CLEAR_SECONDS=60, LOCATION_MAX_ACCURACY=100
+Changed / new files:
+  proctoring/ (new)  config/settings.py  config/urls.py  exams/views.py  loadtest/run_load.py
+  frontend/lib/proctor.ts (new)  frontend/lib/i18n.ts  frontend/lib/site.ts
+  frontend/components/AntiCheat.tsx (new)  frontend/components/LiveBoard.tsx  frontend/components/Icon.tsx
+  frontend/app/exam/page.tsx  frontend/app/privacy/page.tsx  frontend/app/terms/page.tsx  frontend/app/globals.css
+  docs/admin_guide.md  docs/student_guide_en.md  docs/student_guide_sw.md
+The student start endpoint now REQUIRES accept_legal=true and a location fix (400 "legal" / "location_required" otherwise).
+Rebuild the front end (npm run build); frontend/out is the old build.
+
+==== Update 2: place names ====
+New: proctoring/geocode.py, GET /api/proctoring/place/, settings GEOCODER_URL / GEOCODER_USER_AGENT (GEOCODER_URL="" switches off). Privacy policy updated (LEGAL_VERSION 2026-10-28).
+Set GEOCODER_USER_AGENT or VAPID_CONTACT_EMAIL to a real contact (OpenStreetMap usage policy). Files: proctoring/{geocode,views,urls,tests,test_geo}.py config/settings.py frontend/components/AntiCheat.tsx frontend/app/privacy/page.tsx frontend/app/globals.css frontend/lib/site.ts docs/admin_guide.md
+
+==== Update: teacher submissions, exams list filters/sorting, live overview ====
+New migration (adds exam.submitted_at / submitted_by; teacher drafts that already have a paper are counted as submitted
+when created):   python manage.py migrate
+Tests:            python manage.py test exams     (193 tests pass in the whole project)
+API:   POST /api/exams/<id>/submit/   (teacher hands the saved paper to the admins; records who + when, audited as exam.submit)
+       GET  /api/overview/            (staff: live exams, submissions waiting, upcoming, results pending, online students, alerts, recent activity)
+       GET  /api/exams/               now also returns subject_name, class_names, created_by_name, submitted_at, submitted_by_name, awaiting_scheduling
+Changed / new files:
+  exams/models.py  exams/migrations/0002_exam_submission.py  exams/views.py  exams/urls.py  exams/tests.py
+  frontend/components/StaffOverview.tsx (new)  frontend/components/ExamBuilder.tsx  frontend/components/ExamForm.tsx
+  frontend/app/staff/page.tsx  frontend/app/staff/exams/page.tsx  frontend/lib/clock.ts  frontend/app/globals.css
+Rebuild the front end (npm run build); frontend/out is regenerated.
+
+==== Update: pagination on every list (no page reloads) ====
+API: any list accepts ?page=N&page_size=M (size 1-100). Reply: {count, page, pages, page_size, results}. Without ?page the old plain reply is
+     unchanged (older screens, the SMS app and the load tests keep working). A page past the end returns the last page.
+     Covered: students, teachers, admins, classes, subjects, assignments, years, terms, exams, questions (ViewSets, via core/pagination.py),
+     results, notifications (keeps "items" + "unread"), XP history, leaderboard ("entries"), audit log, parents, SMS messages, SMS phones,
+     analytics students. Audit log and parents also keep their old limit/offset and offset.
+Front end: components/Pager.tsx = <Pager>, usePaged() (server pages, rows stay on screen while the next page loads, filters go back to page 1,
+     background refreshes are silent), useClientPage() and <PagedList> (lists the screen already holds). Text in English and Kiswahili.
+     Pages changed: results, notifications, badges, leaderboard, review, staff home (subjects, exams, not-started), people (students/teachers/admins),
+     exams list, question bank, question bank in the exam builder (shares the same Pager), parents, SMS messages, SMS phones, audit log,
+     analytics (heat map, students, question analysis, left-screen list), school analytics, settings (classes, subjects, years).
+Tests: python manage.py test core.test_pagination
+Rebuild the front end (npm run build); frontend/out is the old build.
+Changed / new: core/pagination.py (new) core/test_pagination.py (new) config/settings.py core/views.py exams/views.py notifications/views.py
+     gamification/views.py guardians/views.py analytics/views.py + the front end files above (frontend/components/Pager.tsx new, lib/i18n.ts, app/globals.css)
+
+
+==== Update: anti-cheat distance in Settings + lock students who sit too close ====
+Run:  python manage.py migrate        (core 0002, proctoring 0002)
+Test: python manage.py test proctoring core exams
+PROXIMITY_ALERT_METERS in the environment is no longer used: the distance is Settings -> School -> Anti-cheat (default 20).
+API:  PATCH /api/settings/ now takes proximity_alert_meters (1-500) and proximity_lock_enabled (bool)
+      POST /api/proctoring/alerts/<id>/unlock/   POST /api/proctoring/exams/<id>/unlock-all/   (admins only)
+      location report, GET /api/attempts/<id>/ and the Anti-cheat board now say who is locked; answers while locked get 423 code "locked"
+Changed / new: core/models.py core/views.py core/migrations/0002_proximity_settings.py proctoring/{models,services,views,urls,tests}.py
+  proctoring/migrations/0002_proximity_lock.py exams/services.py exams/views.py docs/admin_guide.md
+  frontend/{lib/proctor.ts,lib/i18n.ts,lib/types.ts,app/exam/page.tsx,app/staff/settings/page.tsx,app/globals.css,components/AntiCheat.tsx}
+Rebuild the front end (npm run build); frontend/out is the old build.
+
+
+==== Update: device-change and fake-position checks ====
+Run:  python manage.py migrate        (proctoring 0003)
+Test: python manage.py test proctoring accounts exams      (proctoring.test_spoof also runs without a database)
+New:  proctoring/spoof.py, proctoring/test_spoof.py, proctoring/migrations/0003_integrity_flags.py, model IntegrityFlag
+API:  location report and exam start accept "device" (random browser code); the Anti-cheat board has "flags";
+      POST /api/proctoring/flags/<id>/ack/ (admins only)
+Changed: proctoring/{models,services,views,urls,tests}.py, proctoring/management/commands/purge_locations.py, accounts/views.py (login hook),
+  exams/views.py, config/settings.py (LEGAL_VERSION), docs/admin_guide.md,
+  frontend/{lib/proctor.ts,lib/site.ts,app/exam/page.tsx,app/privacy/page.tsx,app/terms/page.tsx,app/globals.css,components/AntiCheat.tsx}
+Rebuild the front end (npm run build).
+
+
+==== Update: related students (twins / house / room) and admin messages ====
+Run:  python manage.py migrate        (proctoring 0004, notifications 0002)
+Test: python manage.py test proctoring notifications.test_messages
+New:  StudentRelation (proctoring), AdminMessage (notifications)
+API:  GET/POST /api/proctoring/relations/   DELETE /api/proctoring/relations/<id>/        (admins)
+      the Anti-cheat board has "links" (related pairs that are close now)
+      GET /api/messages/ (own, ?banner=1)   POST /api/messages/<id>/dismiss/              (any signed-in account)
+      GET/POST /api/admin/messages/   DELETE /api/admin/messages/<id>/                    (admins)
+      the location report also returns "messages" (unseen count) so an exam screen shows the banner at once
+Front end: new pages /messages and /staff/messages; components MessageBanner, PersonPicker, SendMessage, RelatedStudents; Shell shows the banner
+Legal: Privacy policy has two new bullets, LEGAL_VERSION is 2026-10-29b
+Rebuild the front end (npm run build).
+
+
+==== Fix: integrity-check files missing + optional extra message in parents' SMS ====
+Run:  python manage.py migrate        (proctoring 0003, guardians 0002)
+Test: python manage.py test proctoring guardians accounts exams
+Fixes ImportError "cannot import name 'spoof' from 'proctoring'": proctoring/spoof.py, test_spoof.py and migration 0003_integrity_flags.py were missing
+(0004_student_relation depends on 0003). Also applied: login hook (accounts/views.py), device code at exam start (exams/views.py, exam/page.tsx),
+purge_locations flag clean-up, Terms wording. Your later work (related students, messages, LEGAL_VERSION) is kept.
+SMS: POST /api/guardians/send/ takes an optional "note" (max 160 chars, plain text). The dry run returns "preview" {text, parts, unicode}.
+  Stored on SmsJob.note so "Retry" keeps it. The phone app needs no change (it sends the finished text).
+Changed / new: guardians/{models,services,views,tests}.py guardians/migrations/0002_smsjob_note.py docs/PARENTS_SMS.md
+  frontend/app/staff/guardians/page.tsx  + the integrity files above
+Rebuild the front end (npm run build).
+
+
+==== Update: parents' SMS message editor + parents from the student template (merged) + CONTROL ROOM ====
+Run:  python manage.py migrate        (guardians 0003, controlroom 0001)
+Test: python manage.py test guardians accounts controlroom
+SMS / parents: sms_message_update.zip and parent_linking_update.zip merged (see their notes above). Nothing else of yours was replaced.
+CONTROL ROOM (new Django app `controlroom`, see docs/control_room.md):
+  /controlroom/  owner-only: maintenance mode (whole site off, only the owner gets in, typed random words to confirm), sign everyone out,
+                 God's Eye (/controlroom/eye/: live accounts, who is online, SMS queue, audit trail, every table readable, secrets hidden)
+  GET /api/site-status/  public; the web app uses it to show the maintenance screen.   python manage.py maintenance on|off|status  (emergency)
+  Environment: CONTROLROOM_OWNERS=<your user name>
+Changed / new: controlroom/ (new)  config/settings.py (app, 2 middlewares, CONTROLROOM_OWNERS)  config/urls.py
+  frontend/components/MaintenanceGate.tsx (new)  frontend/app/layout.tsx  frontend/lib/api.ts  docs/control_room.md
+Rebuild the front end (npm run build).
+
+==== Update: control room - tests fix, every model in the admin, control events ====
+No new migrations. Tests:  python manage.py test controlroom
+- controlroom/tests.py: tests render admin pages, so they now use the plain static storage (the project uses a manifest storage that needs collectstatic). New tests added for the items below.
+- Every model of the project is now in /django-admin/ (owner only; CONTROLROOM_OWNERS decides who). controlroom/admin.py autoregister() runs from
+  ControlRoomConfig.ready() and adds a generic admin for any model that has none, so models added later appear on their own.
+  Password, token, encrypted (_enc), hash and similar columns are never shown or editable; a model that has such columns cannot be created by hand
+  (guardians, SMS devices/jobs, push subscriptions). Foreign keys use the id lookup box (no drop-down with every student).
+  Not registered on purpose: login tokens (authtoken.token) and sessions - the key is the credential and would sit in the page address.
+  Read-only: admin log, content types, permissions, control events.
+- "Every table" and God's Eye now have a "manage" link per table; the table page links to its admin list.
+- Control events: opening one in the admin crashed (the view permission did not accept the row) - fixed. List now has filters (action, date) and search.
+  The visitor's address is the first X-Forwarded-For address (on Render REMOTE_ADDR was always the proxy). The shell command `maintenance on` now records message and back-at.
+  The control room home has an "all events" link.
+- God's Eye "Every table" no longer lists session keys (session_key / session_data are hidden like tokens).
+Changed: controlroom/{admin,apps,eye,views,tests}.py, controlroom/management/commands/maintenance.py, controlroom/templates/controlroom/{home,models,rows,eye}.html
+
+==== Update: Call of Duty Modern Warfare III theme + operator card ====
+No migrations. Tests: python manage.py test accounts core.   Rebuild the front end (npm run build).
+- New sixth theme "Modern Warfare III" (data-theme="mw3"): gunmetal, amber HUD accent, angular corners, condensed caps headings. Pick it in
+  Settings > Accessibility (all users) or as the school's default theme (Staff > Settings). accounts/models.py THEMES accepts "mw3".
+- frontend/lib/site.ts: OPERATOR (Mr. Mhechela, call sign Cratos, e-mail, phone, avatar) written once; SITE.email and SITE.developer now read from it.
+- Operator card (avatar, name, call sign, e-mail, tap-to-call phone) on the About page (#operator) and a small credit line in every footer.
+Changed / new: accounts/models.py accounts/tests.py frontend/lib/site.ts frontend/lib/i18n.ts frontend/components/{OperatorCard(new),Footer,A11yPanel}.tsx
+  frontend/app/{about/page.tsx,staff/settings/page.tsx,globals.css} frontend/public/operator/cratos.jpg (new)
+
+==== Update: lock students who leave the exam screen too often (automatic + manual) ====
+Behaviour: every "left screen" is counted per attempt. Over the limit (default 3: three exits only warn, the FOURTH locks) the exam locks until
+an administrator unlocks it; the exam clock keeps running. Admins can also lock / unlock any writing student by hand in Live monitor.
+Settings -> School -> "Anti-cheat: leaving the exam screen": automatic lock on/off (default ON) + "Times she may leave" (0-50, default 3).
+Two migrations:   python manage.py migrate      (core 0003 settings fields, exams 0003 attempt lock fields)
+Tests:            python manage.py test proctoring.test_leave_lock proctoring exams
+API:   POST /api/attempts/<id>/event/ now replies {locked, lock_reason, locked_now, left, limit, auto_lock}
+       POST /api/proctoring/attempts/<id>/lock/    and   /unlock/    (admins)     GET /api/attempts/<id>/ now has lock_reason
+       monitor rows (in_progress_students) have attempt_id, leaves_used, locked, lock_reason;  each exam has leave_lock {enabled, limit}
+       POST /api/proctoring/exams/<id>/unlock-all/ also releases these locks
+Changed / new files:
+  core/models.py core/views.py core/migrations/0003_leave_lock_settings.py
+  exams/models.py exams/migrations/0003_attempt_screen_lock.py exams/services.py exams/views.py
+  proctoring/services.py proctoring/views.py proctoring/urls.py proctoring/test_leave_lock.py (new)
+  frontend/app/exam/page.tsx frontend/components/LiveBoard.tsx frontend/app/staff/settings/page.tsx
+  frontend/lib/proctor.ts frontend/lib/i18n.ts frontend/lib/types.ts frontend/app/globals.css docs/admin_guide.md
+Rebuild the front end (npm run build); frontend/out is the old build.
+
+==== Security fixes from the audit (#3, #4, #5, #7) ====
+Run:  python manage.py test proctoring.test_leave_lock exams     (no migrations)
+#3 Parents' phone numbers: the live monitor now sends MASKED numbers (+255••••••678) with the parent's id. Admins tap "Show number";
+   POST /api/proctoring/guardians/<id>/reveal-phone/ (admins only) returns the full number and writes audit "guardian.phone_reveal".
+   NOTE: any of your own tests that read parents[...]["phone"] from the monitor must expect the masked value.
+#4 POST /api/attempts/<id>/event/ is throttled to 30 per minute per student (AttemptEventThrottle, no settings change needed).
+#5 While a student is locked (leaves / close / manual) GET /api/attempts/<id>/ returns question = null. The text comes back on the next
+   GET after the unlock (the exam page already refetches on unlock). Frontend shows a loader if a question is missing.
+#7 GET /api/settings/ hides proximity_alert_meters, proximity_lock_enabled, leave_lock_enabled, leave_lock_limit from non-admins.
+Changed: exams/{services,views}.py core/views.py proctoring/{views,urls,test_leave_lock}.py
+  frontend/{app/exam/page.tsx,components/LiveBoard.tsx,lib/types.ts}
+Not in this zip (files I was not given): #1 first-login passwords, #2 NUM_PROXIES, #6, #8-#13 - see SECURITY_SNIPPETS.md.
+Rebuild the front end (npm run build).
+
+==== Security audit: ALL findings (#1-#13) ====
+Run:  python manage.py migrate     (accounts 0003)      Then, once:  python manage.py rotate_initial_passwords --yes
+Test: python manage.py test accounts proctoring exams core     (new: accounts/test_security.py, proctoring/test_leave_lock.py SecurityPatchTests)
+Environment (Render): NUM_PROXIES=1 (default 1 in production), DJANGO_SECRET_KEY (the server now refuses to start with the default key),
+  optional TOKEN_TTL_HOURS=12, TEMP_PASSWORD_TTL_DAYS=14
+#1  Starting password is a random 8-character code (accounts/temp_password.py), NOT the index number. It is derived from DJANGO_SECRET_KEY, so
+    DO NOT CHANGE the secret key while sheets are in use (printed codes would stop matching). The credentials sheet / CSV prints it; the
+    single "reset password" now also returns it once. Unused starting passwords expire after 14 days ("ask the office for a new one").
+    Students already texted a password by the parents' SMS are not on the sheet (their SMS password stays valid).
+    Existing accounts that never logged in still have the OLD index password until you run rotate_initial_passwords --yes (it skips the SMS ones).
+#2  REST_FRAMEWORK NUM_PROXIES (default 1 in production, 0 for runserver/tests). golive_check now FAILS if it is 0.
+#3  Live monitor sends masked parent numbers; "Show number" reveals one number and is audited (guardian.phone_reveal).
+#4  /attempts/<id>/event/ throttled to 30/min per student.
+#5  Locked students get question = null until an admin unlocks them.
+#6  The exam page also reports blur (after 1.5 s without focus) and pagehide; each exit is reported once.
+#7  GET /settings/ hides the four anti-cheat fields from non-admins.
+#8  New core/middleware.py (nosniff, Permissions-Policy, strict CSP on JSON API replies, no-store); the rich-text sanitiser keeps only <img> whose
+    src is /media/... on your own host (an image on another server would reveal the student's address); frontend/public/_headers has the
+    front-end CSP (edit the API address; on Render copy the values into Settings -> Headers).
+    Still true: the login token is kept in localStorage; a CSP is the mitigation.
+#9  Login tokens expire after 12 hours (accounts/authentication.py).
+#10 Question images get random file names (/media/ must stay public: <img> cannot send a login token). Old images keep their names.
+#11 Unknown user names now get the same "too many attempts" lock-out as real ones, so the message cannot reveal which names exist.
+#12 NOT changed: a classmate can still lock an account by failing on purpose (15 minutes). Fixing it means locking per device instead of per
+    account, which would weaken the brute-force protection; an admin can see "login.locked" in the audit log.
+#13 requirements.txt has upper bounds; the gunicorn server refuses to start with the default SECRET_KEY. (A pinned lock file needs
+    internet: run  pip freeze > requirements.lock  on your computer after installing.)
+Changed / new: accounts/{models,views,services,tests,test_security,authentication,temp_password}.py accounts/migrations/0003_temp_password.py
+  accounts/management/commands/rotate_initial_passwords.py config/settings.py core/{middleware,sanitize,reports}.py
+  core/management/commands/golive_check.py guardians/services.py questions/views.py requirements.txt
+  frontend/public/_headers frontend/app/staff/people/page.tsx frontend/app/exam/page.tsx (+ the leave-lock/monitor fixes above)
+
+==== Fix: PATCH /api/me/ refuses an unknown theme or language (400) ====
+accounts/tests.py test_modern_warfare_theme_can_be_chosen expected 400 for theme "neon" but the view ignored it (200). accounts/views.py now raises 400.
+Test: python manage.py test accounts      Changed: accounts/views.py

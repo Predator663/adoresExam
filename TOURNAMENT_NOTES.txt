@@ -1,0 +1,73 @@
+Tournaments (1v1 with a classmate): copy each file over the same path. This zip is cumulative: it also contains My Study Plan, Smart practice and
+Measured difficulty (see their notes), so install this one only.
+
+NEW MIGRATION: gamification/migrations/0006_tournaments.py  ->  python manage.py migrate_schemas
+
+gamification/models.py                    Tournament, TournamentPlay
+gamification/tournaments.py               all the rules (create, play with server timers, settle, rewards, lists)
+gamification/views.py, urls.py            /api/tournaments/ ... endpoints
+gamification/rules.py                     XP: tournament_play 15, tournament_win 35, tournament_draw 15 (admins can change them)
+gamification/catalog.py                   3 new badges: Duelist, Tournament Champion, Flawless Victory (bronze/silver/gold tiers)
+gamification/services.py                  XP label, badge metrics
+core/i18n.py                              English + Swahili messages (invites, results, errors)
+exams/management/commands/run_scheduler.py   settles tournaments whose deadline passed (the list/detail pages also do it, so a missed run is harmless)
+gamification/test_tournaments.py          15 tests
+frontend/components/tournament.tsx, tournament.css, frontend/app/tournaments/page.tsx   the page: /tournaments/
+frontend/components/Shell.tsx, app/notifications/page.tsx, lib/i18n.ts   menu item "Tournaments" and notification links
+
+How it works
+- A student picks a classmate (same class, not hidden from the leaderboard), a subject, 5/10/15 questions, 15-90 seconds per question and
+  6/24/48/72 hours for it to be finished. The classmate gets a notification. No limit on challenges: she may challenge the same classmate again and again, and have any number waiting. Lists are paged (see below).
+- Both get the SAME questions, each in her own order with her own option order. The challenger can play now; the classmate any time
+  before the deadline.
+- Timer: kept by the server. The clock starts when a question is first shown; closing the app does not stop it; a late answer (limit + 2.5 s for
+  slow networks) scores 0. Correct answers and the other player's score are hidden until it is settled.
+- Settled once, when both finished or at the deadline. Higher score wins; equal score -> faster total time; times within 1 s -> draw.
+  Only one finished before the deadline -> "no contest": nobody wins, the finisher gets the 15 XP play reward only. Declined/cancelled: no XP.
+- XP: 15 for finishing + 35 for a win (+15 for a draw). At most 5 tournaments a day pay XP, so it cannot be farmed. Level, streak day and badges
+  use the normal engines. Result screen: winner, scores, XP, new badges, question by question.
+- Never touches exam marks, results or teachers' settings.
+
+Tests: python manage.py test gamification.test_tournaments  (15 pass). gamification, analytics, questions, exams, notifications:
+the same 15 failures/errors as in the original project before and after, no new ones.
+Not built: open challenges to anyone (it is classmate to classmate on purpose), live head-to-head, tournaments of 3+ players.
+
+---- Invite pop-up (added) ----
+- A challenge now drops down from the top of every student page as a wide banner: Accept / Decline / Later.
+- Accept opens the rules screen (clock starts only when she presses Start). Decline tells the challenger.
+- Later rolls the banner down into her screen: a "Challenges waiting for you" card on the home page and the
+  tournaments hub, plus a small pill at the top. Pill click brings the banner back. She can still accept or decline there.
+- Not shown on /exam, /tournaments, /login (never interrupts an exam).
+- New endpoint GET /api/tournaments/invites/ ; files: frontend/components/TournamentInvites.tsx, tournament.css,
+  Shell.tsx, app/page.tsx, components/tournament.tsx, app/tournaments/page.tsx, gamification/tournaments.py (invites), views.py, urls.py.
+- No migration needed.
+
+---- Arena redesign + any-class challenges (added) ----
+- No more list of students. The challenger SEARCHES (2+ letters, max 8 results, optional class filter chips) by the name
+  classmates see (chosen name, else "Amina K."). Hidden students are not found. Recent opponents show for one-tap rematches.
+  GET /api/tournaments/search/?q=ne&form=3 . /options/ no longer returns "classmates".
+- Any class can be challenged. CLASS STAKES (frozen when declared, shown before sending and in the invite pop-up):
+    each class apart = 1 step, max 3.  Beat a HIGHER class: win XP +50% per step.  Beat a LOWER class: win XP -25% per step (min 30%).
+    LOSE to a LOWER class: -10 XP per step (never below 0 total XP, never capped by the daily limit). Lose to a higher class: nothing.
+  Questions come from the LOWER of the two classes. Tune with constants in gamification/tournaments.py (WIN_UP, WIN_DOWN, WIN_FLOOR, LOSE_COST).
+- New migration gamification/0007_tournament_stakes (Tournament.stakes). Run: python manage.py migrate_schemas
+- New XP kind tournament_penalty (negative points in the XP ledger).
+- UI: animated arena hero with count-up record, Live/Finished tabs, 2-step challenge wizard (search -> match), VS arena,
+  confetti + count-up on a win, bonus/penalty chips on the result.
+
+---- Admin tournaments + announcement pop-up (added) ----
+- Admin page /staff/tournaments/ (menu: Administration > Tournaments, and a tile on the staff home). Shows every tournament with both players
+  (real names, class), score and time, winner, XP won/lost, penalty, win-bonus %, "Upset" (lower class won), classes apart, status
+  (Waiting / Finished / No contest / Declined / Cancelled). Totals, best players table, filters: student name, status, class level, period.
+  API: GET /api/gamification/admin/tournaments/?status=&form=&days=&q=&page=  (administrators only, read-only).
+- Announcements no longer create notifications or push messages. Each student sees a closable drop-down pop-up (same style as a
+  tournament challenge); a waiting challenge is shown first; hidden during exams. Closing is saved per student (works on other devices).
+  Shown for 14 days, max 5 queued. Admin > Announce lists sent announcements with "Reached" and "Closed by" counts.
+  API: GET /api/announcements/active/, POST /api/announcements/<id>/dismiss/ (students). Migration notifications/0003_announcement_dismissal.
+  Run: python manage.py migrate_schemas
+
+---- No challenge limit + paging (added) ----
+- Removed: "at most 3 waiting" and "one open tournament per pair". The daily XP limit (5 tournaments a day) is gone too: every finished tournament pays XP.
+- GET /api/tournaments/ pages each list: ?limit=20 (max 50), ?invites_offset= ?active_offset= ?history_offset=, ?only=invites|active|history for one list.
+  The answer has counts {invites, active, history}; the win record counts every finished tournament. The page has "Show more" under each list.
+- Rematch suggestions: one entry per person, found in the database, so many rematches with one classmate cannot hide the others.

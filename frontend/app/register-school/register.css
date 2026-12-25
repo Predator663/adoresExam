@@ -1,0 +1,23 @@
+.rs-main{max-width:44rem;margin:0 auto;padding:1rem 16px 3rem}
+.rs-tabs{display:flex;gap:.3rem;margin-bottom:.8rem}
+.rs-tabs button{flex:1;min-height:46px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:inherit;font:inherit;font-weight:600;cursor:pointer}
+.rs-tabs button.on{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.rs-card{border-radius:20px;padding:1.1rem;border:1px solid var(--border);background:color-mix(in srgb,var(--surface) 88%,transparent);display:grid;gap:.7rem}
+.rs-card h1{margin:0;font-size:1.4rem}.rs-card h2{margin:.6rem 0 0;font-size:1.05rem}
+.rs-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.7rem;align-items:end}
+.rs-f{display:grid;gap:.25rem;font-weight:600;min-width:0}
+.rs-f span b{color:var(--bad)}
+.rs-f .input,.rs-f select,.rs-f textarea{width:100%;min-height:48px;font-size:1rem}
+.rs-f small{font-weight:400}
+.rs-f.bad .input,.rs-check.bad{outline:2px solid var(--bad);border-radius:10px}
+.rs-check{display:flex;gap:.6rem;align-items:flex-start;padding:.4rem}
+.rs-check input{width:22px;height:22px;margin-top:.15rem;flex:none}
+.rs-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.rs-ok{text-align:center}
+.rs-ref{font:800 1.6rem ui-monospace,monospace;letter-spacing:.12em;background:var(--soft);padding:.1rem .6rem;border-radius:10px}
+.rs-state{border:1px solid var(--border);border-radius:14px;padding:.8rem;display:grid;gap:.4rem;margin-top:.7rem}
+.rs-pill{justify-self:start;padding:.15rem .7rem;border-radius:999px;background:var(--soft);font-weight:700;font-size:.85rem}
+.s-active .rs-pill{background:color-mix(in srgb,var(--good,#1a9d5b) 20%,transparent)}
+.s-rejected .rs-pill,.s-failed .rs-pill{background:color-mix(in srgb,var(--bad) 18%,transparent)}
+.rs-state blockquote{margin:.2rem 0;padding:.5rem .8rem;border-left:4px solid var(--primary);background:var(--soft);border-radius:0 10px 10px 0}
+@media (max-width:520px){.rs-card{padding:.85rem .75rem;border-radius:16px}}

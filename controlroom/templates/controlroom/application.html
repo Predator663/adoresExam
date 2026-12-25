@@ -1,0 +1,45 @@
+{% extends "controlroom/base.html" %}
+{% block cr %}
+<h1>{{ a.school_name }} <span class="muted">{{ a.get_status_display }}</span></h1>
+<p><a href="{% url 'controlroom:applications' %}">&larr; All applications</a> &middot; reference <b>{{ a.reference }}</b> &middot; applied {{ a.submitted_at|date:"Y-m-d H:i" }}</p>
+
+{% if shown %}<div class="on" style="background:#1e3a8a"><b>First login for {{ a.school_name }} (shown only once, then erased):</b><br>
+Address: <b>https://{{ a.approved_domain }}/</b><br>Username: <b>{{ shown.u }}</b> &nbsp; Password: <span class="phrase">{{ shown.p }}</span><br>They must change it at the first sign-in. Send it to the school privately.</div>{% endif %}
+
+<div class="grid">
+<div class="card"><div class="muted">Contact</div><b>{{ a.contact_name }}</b> {{ a.contact_role }}<br>{{ a.email }}<br>{{ a.phone }}</div>
+<div class="card"><div class="muted">School</div>{{ a.school_type|default:"-" }} &middot; {{ a.levels|default:"-" }}<br>{{ a.address }} {{ a.region }} {{ a.country }}<br>Short name: {{ a.short_name|default:"-" }}</div>
+<div class="card"><div class="muted">Expected students</div><div class="big">{{ a.expected_students|default:"-" }}</div></div>
+<div class="card"><div class="muted">Asked for address</div>{{ a.requested_domain|default:"(none)" }}</div>
+</div>
+{% if a.message %}<div class="card"><div class="muted">Their message</div>{{ a.message|linebreaksbr }}</div>{% endif %}
+{% if a.reply %}<div class="card" style="margin-top:8px"><div class="muted">Their answer to your question</div>{{ a.reply|linebreaksbr }}</div>{% endif %}
+{% if a.decision_note %}<div class="card" style="margin-top:8px"><div class="muted">What you told them</div>{{ a.decision_note|linebreaksbr }}</div>{% endif %}
+
+{% if a.status == 'failed' %}<div class="on"><b>Set-up failed.</b> {{ a.error }}<form method="post" action="{% url 'controlroom:application_decide' a.pk %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="action" value="retry"><button class="safe">Try again</button></form>
+<p class="muted" style="color:#fff">A half-built school is reused, so trying again is safe. You can also change the address below and approve again.</p></div>{% endif %}
+{% if a.status == 'approved' or a.status == 'provisioning' %}<div class="card" style="margin-top:8px"><b>Being built&hellip;</b> {{ a.approved_domain }} (data area {{ a.approved_schema }}). About a minute. Refresh this page. If nothing changes in 15 minutes, run <code>python manage.py provision_schools</code>.</div>{% endif %}
+{% if a.status == 'active' %}<div class="card" style="margin-top:8px"><b>School is live:</b> https://{{ a.approved_domain }}/ &middot; admin username <b>{{ a.handoff_username }}</b>
+{% if a.emailed_at %}<br>The first login was e-mailed on {{ a.emailed_at|date:"Y-m-d H:i" }} and erased from here.{% elif a.handoff_password %}<br>The first login has not been sent.
+<form method="post" action="{% url 'controlroom:application_decide' a.pk %}" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="resend"><button class="safe">E-mail it{% if not mail_on %} (e-mail is not set up){% endif %}</button></form>
+<form method="post" action="{% url 'controlroom:application_decide' a.pk %}" style="display:inline">{% csrf_token %}<input type="hidden" name="action" value="reveal"><button class="danger">Show the first login (once)</button></form>
+{% else %}<br>The first login was already shown to you. Reset the password in the school's admin if it is lost: <a href="/django-admin/?school={{ a.approved_domain }}">open its admin</a>.{% endif %}
+<p class="muted">Remaining by hand: add <b>{{ a.approved_domain }}</b> as a custom domain on the web host and point its DNS there{% if base_domain %} (not needed if it ends in {{ base_domain }} and the wildcard is set){% endif %}.</p></div>{% endif %}
+
+{% if can_approve %}
+<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Approve</h2>
+<form method="post" action="{% url 'controlroom:application_decide' a.pk %}">{% csrf_token %}<input type="hidden" name="action" value="approve">
+<p><label>Web address of the school's app (no https://)<br><input type="text" name="domain" value="{{ suggest_domain }}" required placeholder="exams.school.ac.tz"></label>
+{% if not base_domain %}<br><span class="muted">SCHOOL_BASE_DOMAIN is not set, so type the address (the school's own, or one you manage).</span>{% endif %}</p>
+<p><label>Data-area name (cannot be changed later)<br><input type="text" name="schema" value="{{ suggest_schema }}" required></label></p>
+<p><label>Note for the applicant (optional)<br><input type="text" name="note" maxlength="300"></label></p>
+<button class="safe">Approve and build the school</button></form></div>
+{% endif %}
+{% if a.status == 'pending' or a.status == 'info_needed' %}
+<div class="card" style="margin-top:12px"><h2 style="margin-top:0">Ask a question, or reject</h2>
+<form method="post" action="{% url 'controlroom:application_decide' a.pk %}">{% csrf_token %}
+<p><label>Your message (the applicant reads this)<br><input type="text" name="note" maxlength="600" required></label></p>
+<button name="action" value="ask" class="safe" style="background:#1d4ed8">Ask for more information</button>
+<button name="action" value="reject" class="danger">Reject</button></form></div>
+{% endif %}
+{% endblock %}

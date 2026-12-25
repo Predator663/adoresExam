@@ -1,0 +1,58 @@
+{% extends "controlroom/base.html" %}
+{% block cr %}
+<style>
+.cr .bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#e5e7eb;min-width:120px}
+.cr .bar i{display:block;height:100%}
+.cr .g-f{background:#db2777}.cr .g-m{background:#2563eb}.cr .g-o{background:#7c3aed}.cr .g-u{background:#9ca3af}
+.cr .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.cr .pill{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:700;color:#fff}
+.cr .st-active{background:#15803d}.cr .st-quiet{background:#b45309}.cr .st-inactive{background:#6b7280}.cr .st-never{background:#9ca3af}.cr .st-suspended{background:#b91c1c}.cr .st-error{background:#b91c1c}
+.cr .num{text-align:right;font-variant-numeric:tabular-nums}
+.cr .legend span{margin-right:16px}
+</style>
+<h1>Schools overview</h1>
+<p class="muted">Counted school by school. Updated {{ data.generated_at|date:"Y-m-d H:i" }} (kept for 5 minutes).
+ <a href="?refresh=1"><b>Refresh now</b></a> · <a href="?format=csv"><b>Download as spreadsheet</b></a></p>
+
+<div class="grid">
+ <div class="card"><div class="big">{{ data.counts.schools }}</div><div class="muted">schools on the platform</div></div>
+ <div class="card"><div class="big">{{ data.counts.active }}</div><div class="muted">actively used (last 30 days)</div></div>
+ <div class="card"><div class="big">{{ data.counts.quiet|add:data.counts.inactive }}</div><div class="muted">quiet or inactive</div></div>
+ <div class="card"><div class="big">{{ data.counts.never }}</div><div class="muted">never used yet</div></div>
+ <div class="card"><div class="big">{{ data.counts.suspended }}</div><div class="muted">suspended</div></div>
+ <div class="card"><div class="big">{{ data.totals.students }}</div><div class="muted">students in all schools</div></div>
+ <div class="card"><div class="big">{{ data.totals.login_30 }}</div><div class="muted">students signed in (30 days)</div></div>
+ <div class="card"><div class="big">{{ data.totals.teachers }}</div><div class="muted">teachers</div></div>
+</div>
+{% if data.counts.error %}<p style="color:#b91c1c"><b>{{ data.counts.error }} school(s) could not be read</b> (see the red rows below). Their numbers are left out of the totals.</p>{% endif %}
+
+<h2>Students by gender, all schools</h2>
+<div class="bar" style="height:22px;max-width:760px">
+ <i class="g-f" style="width:{{ data.totals.pct_female }}%" title="Female"></i><i class="g-m" style="width:{{ data.totals.pct_male }}%" title="Male"></i><i class="g-o" style="width:{{ data.totals.pct_other }}%" title="Other"></i><i class="g-u" style="width:{{ data.totals.pct_unset }}%" title="Not set"></i>
+</div>
+<p class="legend">
+ <span><i class="dot g-f"></i>Female <b>{{ data.totals.female }}</b> ({{ data.totals.pct_female }}%)</span>
+ <span><i class="dot g-m"></i>Male <b>{{ data.totals.male }}</b> ({{ data.totals.pct_male }}%)</span>
+ <span><i class="dot g-o"></i>Other <b>{{ data.totals.other }}</b> ({{ data.totals.pct_other }}%)</span>
+ <span><i class="dot g-u"></i>Not set <b>{{ data.totals.unset }}</b> ({{ data.totals.pct_unset }}%)</span>
+</p>
+<p class="muted">Gender is optional. A school may leave it empty, and it is never used for permissions or exam rules. Only totals are shown here, never names.</p>
+
+<h2>Every school</h2>
+<div class="scroll"><table>
+<tr><th>School</th><th>Status</th><th class="num">Students</th><th>Gender</th><th class="num">F</th><th class="num">M</th><th class="num">Other</th><th class="num">Not set</th>
+<th class="num">Teachers</th><th class="num">Classes</th><th class="num">Exams</th><th class="num">Signed in 7d / 30d</th><th class="num">Sittings 30d</th><th>Last activity</th></tr>
+{% for r in data.rows %}<tr{% if r.error %} style="background:#fef2f2"{% endif %}>
+<td><b>{{ r.name }}</b><div class="muted">{{ r.domain|default:r.schema }}</div>{% if r.error %}<div style="color:#b91c1c">{{ r.error }}</div>{% endif %}</td>
+<td><span class="pill st-{{ r.status }}">{{ r.status }}</span></td>
+<td class="num"><b>{{ r.students }}</b></td>
+<td><div class="bar"><i class="g-f" style="width:{{ r.pct_female }}%"></i><i class="g-m" style="width:{{ r.pct_male }}%"></i><i class="g-o" style="width:{{ r.pct_other }}%"></i><i class="g-u" style="width:{{ r.pct_unset }}%"></i></div></td>
+<td class="num">{{ r.female }}</td><td class="num">{{ r.male }}</td><td class="num">{{ r.other }}</td><td class="num">{{ r.unset }}</td>
+<td class="num">{{ r.teachers }}</td><td class="num">{{ r.classes }}</td><td class="num">{{ r.exams }}</td><td class="num">{{ r.login_7 }} / {{ r.login_30 }}</td><td class="num">{{ r.attempts_30 }}</td>
+<td>{% if r.last_activity %}{{ r.last_activity|date:"Y-m-d H:i" }}{% else %}<span class="muted">never</span>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="14">No schools yet.</td></tr>{% endfor %}
+<tr><td><b>Total</b></td><td></td><td class="num"><b>{{ data.totals.students }}</b></td><td></td><td class="num"><b>{{ data.totals.female }}</b></td><td class="num"><b>{{ data.totals.male }}</b></td><td class="num"><b>{{ data.totals.other }}</b></td><td class="num"><b>{{ data.totals.unset }}</b></td>
+<td class="num"><b>{{ data.totals.teachers }}</b></td><td class="num"><b>{{ data.totals.classes }}</b></td><td class="num"><b>{{ data.totals.exams }}</b></td><td class="num"><b>{{ data.totals.login_7 }} / {{ data.totals.login_30 }}</b></td><td></td><td></td></tr>
+</table></div>
+<p class="muted"><b>Actively used</b> = a student signed in or sat an exam in the last 30 days. <b>Quiet</b> = last activity within 90 days. <b>Inactive</b> = older. <b>Never</b> = nobody has signed in yet. Students are counted when enrolled (not archived, not graduated).</p>
+{% endblock %}
