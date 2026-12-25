@@ -1,5 +1,6 @@
 import type { Question } from "./types";
 
+import { number, roundedScore, sameAlgebra, stripUnit } from "./mathmatch";
 import { matches } from "./textmatch";
 /** One question inside an offline practice pack (answers included: practice questions are never in an upcoming exam). */
 export type PackQuestion = { id: number; type: Question["type"]; prompt: string; marks: number; content: any; answer: any; explanation: string; topic?: string };
@@ -12,13 +13,6 @@ const norm = (s: any, caseSensitive = false, ignorePunct = false) => {
   t = t.split(/\s+/).filter(Boolean).join(" ");
   return caseSensitive ? t : t.toLowerCase();
 };
-const num = (s: any): number | null => {
-  const t = String(s).replace(/,/g, "").replace(/\u2212/g, "-").trim();
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-};
-
 /** The same rules as the server (exams/marking.py, with partial marks on as in practice mode): 0 to 1. */
 export function fractionCorrect(type: Question["type"], ans: any, response: any, content?: any): number {
   if (response === null || response === undefined) return 0;
@@ -45,10 +39,16 @@ export function fractionCorrect(type: Question["type"], ans: any, response: any,
       return ans.partial === "all" ? 0 : right / keys.length;  // practice gives partial marks unless this question says all-or-nothing
     }
     case "fill_blank": {
-      const cs = !!ans.case_sensitive, ip = !!ans.ignore_punct, exact = !!ans.exact;
-      if (matches(response, ans.accepted || [], cs, exact, !!ans.lenient) || (ip && (ans.accepted || []).some((a: any) => norm(response, cs, ip) === norm(a, cs, ip)))) return 1;
-      const n = ans.numeric, v = num(response);
-      if (n && v !== null && Math.abs(v - n.value) <= n.tolerance + 1e-9) return 1;
+      const cs = !!ans.case_sensitive, ip = !!ans.ignore_punct, accepted: any[] = ans.accepted || [], unit = content?.unit || "";
+      for (const typed of [String(response), stripUnit(response, unit)]) {
+        if (matches(typed, accepted, cs, !!ans.exact, !!ans.lenient) || (ip && accepted.some((a: any) => norm(typed, cs, ip) === norm(a, cs, ip)))) return 1;
+        if (ans.algebra && accepted.some((a: any) => sameAlgebra(typed, a, ans.algebra))) return 1;
+      }
+      const n = ans.numeric, v = number(response, unit);
+      if (n && v !== null) {
+        if (ans.round) return roundedScore(v, n.value, ans.round);
+        if (Math.abs(v - n.value) <= n.tolerance + 1e-9) return 1;
+      }
       return 0;
     }
     case "fill_multi": {  // response: {blank id: text}, or {blank id: word-bank id} when the words come from a bank

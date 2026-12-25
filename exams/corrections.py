@@ -27,13 +27,18 @@ from questions.models import Question, QuestionVersion
 from questions.validation import validate_question
 from . import services
 from .models import Answer, Attempt, Exam, ExamCorrection, ExamQuestion, Result, ResultChange, SavedQuestion
+from .marking import fraction_correct
 from .services import ExamError
+from .textmatch import keys
 
 ID_KEYS = ("options", "left", "right", "items", "blanks", "bank")  # lists of choices whose ids students' answers refer to
 MAX_ROWS = 200  # students listed in a preview / history (the counts are always for everybody)
 
 
 # ---------------------------------------------------------------- building the corrected question
+
+
+
 def _msg(e):
     d = e.detail
     parts = []
@@ -108,6 +113,23 @@ def _row(a, b, n):
             "class": _class_label(a.student), "before": b, "after": n}
 
 
+def near_misses(p, responses):
+    """Wrong typed answers, grouped so that "Mitocondria." and "mitocondria" count together: the teacher can accept a whole group."""
+    content, answer = p.get("content") or {}, p.get("answer") or {}
+    if p["qtype"] not in ("fill_blank", "fill_multi") or content.get("mode") == "bank":
+        return []
+    groups = {}
+    for resp in responses:
+        for bid, text in (resp.items() if isinstance(resp, dict) else [("", resp)]):
+            spec = (answer.get("blanks") or {}).get(bid)
+            one = {**p, "answer": {**answer, "blanks": {bid: spec}}} if bid else p
+            if (bid and spec is None) or not str(text).strip() or fraction_correct(one, {bid: text} if bid else text) > 0:
+                continue
+            g = groups.setdefault((bid, min(keys(text, bool(answer.get("case_sensitive"))))), {"blank": bid, "text": str(text).strip(), "count": 0})
+            g["count"] += 1
+    return sorted(groups.values(), key=lambda g: -g["count"])[:12]
+
+
 def key_info(eq):
     """What the correction screen needs: the question with its CURRENT key, and how the class answered it (a key that nearly nobody
     matches is the usual sign that the key is wrong)."""
@@ -124,7 +146,7 @@ def key_info(eq):
             for x in picks:
                 k = str(x).lower() if isinstance(x, bool) else str(x)
                 dist[k] = dist.get(k, 0) + 1
-    return {"exam_question_id": eq.pk, "number": eq.position, "voided": eq.voided, "qtype": p["qtype"], "prompt": p.get("prompt", ""),
+    return {"near": near_misses(p, [r for r, skipped, _ in rows if not skipped and r is not None]), "exam_question_id": eq.pk, "number": eq.position, "voided": eq.voided, "qtype": p["qtype"], "prompt": p.get("prompt", ""),
             "content": p.get("content", {}), "answer": p.get("answer", {}), "marks": p.get("marks"), "explanation": p.get("explanation", ""),
             "topic": p.get("topic", ""), "stats": {"answered": answered, "fully_correct": right,
                                                    "percent_correct": round(right / answered * 100, 1) if answered else None, "choices": dist}}

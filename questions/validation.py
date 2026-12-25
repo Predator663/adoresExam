@@ -94,7 +94,16 @@ def validate_question(qtype, content, answer, prompt=""):
         layout = {"unit": _short(content.get("unit"), 20), "hint": _short(content.get("hint"), 120),
                   "input": "number" if content.get("input") == "number" else "text",
                   "width": content.get("width") if content.get("width") in FILL_WIDTHS else "medium"}
-        return layout, {"accepted": accepted, "numeric": numeric,
+        algebra = answer.get("algebra") if answer.get("algebra") in ("any", "factorised", "expanded") else ""
+        rule = answer.get("round")
+        if rule:
+            try:
+                rule = {"by": "sf" if rule.get("by") == "sf" else "dp", "n": int(rule.get("n")), "half": rule.get("half") is True}
+            except (AttributeError, TypeError, ValueError):
+                raise ValidationError({"answer": "Say how many places to round to."})
+            if numeric is None or not (1 if rule["by"] == "sf" else 0) <= rule["n"] <= 10:
+                raise ValidationError({"answer": "Rounding needs a numeric answer and a sensible number of places."})
+        return layout, {"accepted": accepted, "numeric": numeric, "algebra": algebra, "round": rule or None,
                         "case_sensitive": answer.get("case_sensitive") is True, "ignore_punct": answer.get("ignore_punct") is True, "exact": answer.get("exact") is True, "lenient": answer.get("lenient") is True}
 
     if qtype == "fill_multi":

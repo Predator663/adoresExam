@@ -145,6 +145,12 @@ function Dialog({ exam, q, onClose, onDone }: { exam: any; q: any; onClose: () =
   const [ans, setAns] = useState<any>(null), [content, setContent] = useState<any>(null), [marks, setMarks] = useState(""), [expl, setExpl] = useState(""), [reason, setReason] = useState("");
   const [notify, setNotify] = useState(true), [bank, setBank] = useState(true), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [res, setRes] = useState<any>(null), [applied, setApplied] = useState(false);
   const k = key.data;
+  const [rev, setRev] = useState(0);
+  const accept = (m: any) => {
+    const add = (list: string[] = []) => (list.includes(m.text) ? list : [...list, m.text]);
+    setAns(m.blank ? { ...ans, blanks: { ...ans.blanks, [m.blank]: { accepted: add(ans.blanks[m.blank]?.accepted) } } } : { ...ans, accepted: add(ans.accepted) });
+    setRev(rev + 1); setRes(null);
+  };
   useEffect(() => { if (k && ans === null) { setAns(JSON.parse(JSON.stringify(k.answer))); setContent(JSON.parse(JSON.stringify(k.content))); setMarks(String(k.marks ?? "")); setExpl(k.explanation || ""); } }, [k]); // eslint-disable-line react-hooks/exhaustive-deps
   const body = (preview: boolean) => ({ exam_question_id: q.id, answer: ans, ...(k?.qtype === "ordering" ? { content } : {}), marks: marks === "" ? undefined : Number(marks), explanation: expl, reason: reason.trim(), preview, notify, update_bank: bank });
   async function go(preview: boolean) {
@@ -173,7 +179,8 @@ function Dialog({ exam, q, onClose, onDone }: { exam: any; q: any; onClose: () =
             <div className="ca-q"><p className="muted small">{TYPE_NAME[k.qtype] || k.qtype} · {k.marks} mark{k.marks === 1 ? "" : "s"}{k.stats.percent_correct !== null ? ` · ${k.stats.percent_correct}% of those who answered got it fully right` : ""}</p>
               <p className="ca-prompt">{plain(k.prompt).slice(0, 400)}</p></div>
             <h3>The right answer</h3>
-            {ans && <div onChangeCapture={edited} onClickCapture={edited}><KeyEditor k={k} ans={ans} setAns={setAns} content={content} setContent={setContent} /></div>}
+            {ans && k.near?.length > 0 && <div><p><b>Marked wrong</b> (tap to accept, then preview)</p>{k.near.map((m: any) => <button type="button" key={m.blank + m.text} className="chip" onClick={() => accept(m)}>{m.blank ? `Blank ${m.blank}: ` : ""}{m.text} × {m.count}</button>)}</div>}
+            {ans && <div key={rev} onChangeCapture={edited} onClickCapture={edited}><KeyEditor k={k} ans={ans} setAns={setAns} content={content} setContent={setContent} /></div>}
             <details className="ca-more"><summary>Change the marks or the explanation (optional)</summary>
               <label className="field"><span>Marks for this question</span><input className="input" type="number" min={0.5} step="0.5" value={marks} onChange={(e) => { setMarks(e.target.value); edited(); }} /></label>
               <label className="field"><span>Explanation students see</span><textarea className="input" rows={3} value={expl} onChange={(e) => { setExpl(e.target.value); edited(); }} /></label></details>

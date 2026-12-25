@@ -1,6 +1,7 @@
 """Automatic marking (BR-01). Pure functions: easy to test, no database access."""
 
 
+from .mathmatch import number, rounded_score, same_algebra, strip_unit
 from .textmatch import matches
 
 _PUNCT = str.maketrans("", "", ".,;:!?'\"’‘“”-–—()[]{}")
@@ -12,20 +13,6 @@ def _norm(s, case_sensitive=False, ignore_punct=False):
         s = s.translate(_PUNCT)
     s = " ".join(s.split())
     return s if case_sensitive else s.lower()
-
-
-def _num(s):
-    """A typed number. A comma is a thousands separator ("1,500") only when exactly three digits follow it; otherwise it is a decimal comma ("2,5" is 2.5, not 25)."""
-    import re
-    t = str(s).replace("\u2212", "-").strip().replace(" ", "")
-    if t.count(",") == 1 and not re.search(r",\d{3}(?!\d)", t):
-        t = t.replace(",", ".")
-    else:
-        t = t.replace(",", "")
-    try:
-        return float(t)
-    except (TypeError, ValueError):
-        return None
 
 
 def fraction_correct(payload, response, partial=False):
@@ -69,12 +56,18 @@ def fraction_correct(payload, response, partial=False):
     if qtype == "fill_blank":
         cs, ip = bool(ans.get("case_sensitive")), bool(ans.get("ignore_punct"))
         accepted, exact = ans.get("accepted", []), bool(ans.get("exact"))
-        if matches(response, accepted, cs, exact, bool(ans.get("lenient"))) or (ip and any(_norm(response, cs, ip) == _norm(a, cs, ip) for a in accepted)):
-            return 1.0
-        n = ans.get("numeric")
-        value = _num(response)
-        if n and value is not None and abs(value - n["value"]) <= n["tolerance"] + 1e-9:
-            return 1.0
+        unit = (payload.get("content") or {}).get("unit") or ""
+        for typed in {str(response), strip_unit(response, unit)}:
+            if matches(typed, accepted, cs, exact, bool(ans.get("lenient"))) or (ip and any(_norm(typed, cs, ip) == _norm(a, cs, ip) for a in accepted)):
+                return 1.0
+            if ans.get("algebra") and any(same_algebra(typed, a, ans["algebra"]) for a in accepted):
+                return 1.0
+        n, value = ans.get("numeric"), number(response, unit)
+        if n and value is not None:
+            if ans.get("round"):
+                return rounded_score(value, n["value"], ans["round"])
+            if abs(value - n["value"]) <= n["tolerance"] + 1e-9:
+                return 1.0
         return 0.0
 
     if qtype == "fill_multi":

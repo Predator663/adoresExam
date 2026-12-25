@@ -26,7 +26,7 @@ export type S = {
   // matching: layout and marking
   mLeftStyle: LeftStyle; mRightStyle: RightStyle; mLeftTitle: string; mRightTitle: string; mShuffle: boolean; mUnique: boolean; mPartial: "" | "all" | "per_pair";
   // fill in the blank: answer box and marking
-  fCase: boolean; fPunct: boolean; fExact: boolean; fLenient: boolean; fUnit: string; fHint: string; fInput: "text" | "number"; fWidth: "short" | "medium" | "long";
+  fCase: boolean; fPunct: boolean; fExact: boolean; fLenient: boolean; fAlg: string; fRound: string; fRoundN: string; fHalf: boolean; fUnit: string; fHint: string; fInput: "text" | "number"; fWidth: "short" | "medium" | "long";
   // fill in the blanks (several): one answer line per blank, typed or word bank, extra wrong words, marks
   fmAns: string[]; fmMode: "type" | "bank"; fmWords: string; fmPartial: "" | "all" | "per_blank";
   // seconds a student may spend on this question in an exam; null = the suggested time for its type
@@ -38,7 +38,7 @@ export const blank = (n = 4): Item[] => Array.from({ length: n }, () => ({ id: u
 export const fresh = (): S => ({ subject: "", form_level: 1, topic: "", subtopic: "", difficulty: "medium", marks: 1, language: "en", qtype: "mcq_single", practice_eligible: true, prompt: "", explanation: "",
   options: blank(4), correct: [], tf: null, left: blank(3), right: blank(3), pairs: {}, accepted: "", numValue: "", numTol: "0", items: blank(3),
   mLeftStyle: "roman", mRightStyle: "LETTER", mLeftTitle: "", mRightTitle: "", mShuffle: true, mUnique: false, mPartial: "",
-  fCase: false, fPunct: false, fExact: false, fLenient: false, fUnit: "", fHint: "", fInput: "text", fWidth: "medium", fmAns: [], fmMode: "type", fmWords: "", fmPartial: "", timeLimit: null });
+  fCase: false, fPunct: false, fExact: false, fLenient: false, fAlg: "", fRound: "", fRoundN: "2", fHalf: false, fUnit: "", fHint: "", fInput: "text", fWidth: "medium", fmAns: [], fmMode: "type", fmWords: "", fmPartial: "", timeLimit: null });
 const fromApi = (q: any): S => {
   const s = fresh();
   Object.assign(s, { subject: String(q.subject), form_level: q.form_level, topic: q.topic, subtopic: q.subtopic, difficulty: q.difficulty, marks: q.marks, language: q.language, qtype: q.qtype, practice_eligible: q.practice_eligible, prompt: q.prompt, explanation: q.explanation });
@@ -52,7 +52,8 @@ const fromApi = (q: any): S => {
   if (q.content?.items) s.items = dec(q.content.items);
   if (q.qtype === "mcq_single") s.correct = [q.answer.correct]; if (q.qtype === "mcq_multi") s.correct = q.answer.correct;
   if (q.qtype === "true_false") s.tf = q.answer.correct;
-  if (q.qtype === "fill_blank") { s.accepted = (q.answer.accepted || []).join("\n"); if (q.answer.numeric) { s.numValue = String(q.answer.numeric.value); s.numTol = String(q.answer.numeric.tolerance); }
+  if (q.qtype === "fill_blank") { s.fAlg = q.answer.algebra || ""; const r = q.answer.round; if (r) Object.assign(s, { fRound: r.by, fRoundN: String(r.n), fHalf: !!r.half });
+    s.accepted = (q.answer.accepted || []).join("\n"); if (q.answer.numeric) { s.numValue = String(q.answer.numeric.value); s.numTol = String(q.answer.numeric.tolerance); }
     Object.assign(s, { fCase: !!q.answer.case_sensitive, fPunct: !!q.answer.ignore_punct, fExact: !!q.answer.exact, fLenient: !!q.answer.lenient, fUnit: q.content?.unit || "", fHint: q.content?.hint || "", fInput: q.content?.input === "number" ? "number" : "text", fWidth: q.content?.width || "medium" }); }
   s.timeLimit = typeof q.time_limit_seconds === "number" ? q.time_limit_seconds : null;
   if (q.qtype === "fill_multi") {
@@ -80,7 +81,7 @@ export function build(s: S) {
   }
   if (s.qtype === "fill_blank") {
     content = { unit: s.fUnit || "", hint: s.fHint || "", input: s.fInput || "text", width: s.fWidth || "medium" };
-    answer = { accepted: s.accepted.split("\n").map((x) => x.trim()).filter(Boolean), numeric: s.numValue !== "" ? { value: Number(s.numValue), tolerance: Number(s.numTol || 0) } : null, case_sensitive: !!s.fCase, ignore_punct: !!s.fPunct, exact: !!s.fExact, lenient: !!s.fLenient };
+    answer = { algebra: s.fAlg, round: s.fRound && s.numValue !== "" ? { by: s.fRound, n: Number(s.fRoundN), half: s.fHalf } : null, accepted: s.accepted.split("\n").map((x) => x.trim()).filter(Boolean), numeric: s.numValue !== "" ? { value: Number(s.numValue), tolerance: Number(s.numTol || 0) } : null, case_sensitive: !!s.fCase, ignore_punct: !!s.fPunct, exact: !!s.fExact, lenient: !!s.fLenient };
   }
   if (s.qtype === "fill_multi") {
     const n = blankCount(s.prompt), ans = Array.from({ length: n }, (_, i) => splitAlt(s.fmAns[i] || "")), extra = splitWords(s.fmWords);
@@ -264,6 +265,9 @@ export default function QuestionEditor({ id, onClose, subject, onCreated, backLa
           <div className="row" style={{ marginBottom: ".5rem" }}><SymbolPad target={accRef} value={s.accepted} onChange={(v) => up({ accepted: v })} /><span className="muted small">Symbols such as π, °, ² are typed as plain characters. Students get a symbols button too.</span></div>
           <div className="grid2"><label className="field"><span>Numeric answer (optional)</span><input className="input" inputMode="decimal" value={s.numValue} onChange={(e) => up({ numValue: e.target.value })} /></label>
             <label className="field"><span>Allowed difference (±)</span><input className="input" inputMode="decimal" value={s.numTol} onChange={(e) => up({ numTol: e.target.value })} /></label></div>
+          <div className="grid2"><label className="field"><span>Algebra</span><select className="input" value={s.fAlg} onChange={(e) => up({ fAlg: e.target.value })}><option value="">Match as written</option><option value="any">Any equivalent expression</option><option value="factorised">Equivalent and factorised</option><option value="expanded">Equivalent and expanded</option></select></label>
+            <label className="field"><span>Rounding (enter the unrounded value above)</span><select className="input" value={s.fRound} onChange={(e) => up({ fRound: e.target.value })}><option value="">Not required</option><option value="dp">Decimal places</option><option value="sf">Significant figures</option></select></label></div>
+          {s.fRound && <div className="grid2"><label className="field"><span>How many</span><input className="input" inputMode="numeric" value={s.fRoundN} onChange={(e) => up({ fRoundN: e.target.value })} /></label><label className="switch"><input type="checkbox" checked={s.fHalf} onChange={(e) => up({ fHalf: e.target.checked })} /> Half marks if correct but not rounded</label></div>}
         </div>
       )}
       {s.qtype === "fill_blank" && <FillSettings s={s} up={up} />}
