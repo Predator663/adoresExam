@@ -6,7 +6,19 @@ from django.db import models
 from .hashers import FastPasswordHasher
 
 
-ACCENTS = {"teal", "ocean", "plum", "rose", "amber", "slate"}  # a student's own colour on top of her theme
+ACCENTS = {"teal", "ocean", "plum", "rose", "amber", "slate"}  # a student's own colour on top of her theme
+def school_language():
+    """A new account starts in the school's default language (Settings)."""
+    from django.db import DatabaseError, transaction
+
+    from core.models import SchoolSettings
+    try:
+        with transaction.atomic():
+            return SchoolSettings.load().default_language
+    except DatabaseError:  # no settings table here (platform schema, first migrate)
+        return "en"
+
+
 THEMES = {"light", "dark", "high_contrast", "colour_blind", "soft", "mw3"}  # ACC-01
 
 
@@ -39,7 +51,7 @@ class User(AbstractUser):
     is_archived = models.BooleanField(default=False)  # ADM-01: delete = archive, restorable
     failed_logins = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
-    language = models.CharField(max_length=2, default="en")
+    language = models.CharField(max_length=2, default=school_language)
     theme = models.CharField(max_length=20, blank=True, default="")  # "" = she has not chosen: follow the school's default theme (Settings)
     accent = models.CharField(max_length=12, blank=True, default="")  # "" = the school's own green
     # Optional. Used only for the school's own lists and the platform statistics; never for permissions or exam rules.

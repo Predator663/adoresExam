@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { isProctoring } from "@/lib/proctor";
 import { useSession } from "@/lib/session";
+import MusicBar from "./MusicBar";
 import "./festive.css";
 
 type Mode = "christmas" | "newyear";
@@ -13,32 +14,6 @@ const WISHES: Record<Mode, string[]> = {
   christmas: ["{n}, may your Christmas be as bright as your mind.", "{n}, you worked hard this year. Rest, laugh and enjoy every moment.", "{n}, may your home be full of peace, good food and people who love you.", "{n}, the best gift this school has is a student like you."],
   newyear: ["{n}, {y} is a clean page. Write something brave on it.", "{n}, may every subject you found hard become your strength in {y}.", "{n}, small steps every day will take you very far in {y}.", "{n}, we believe in you. Make {y} your year."],
 };
-// public-domain melodies, played by the browser: note[:beats]
-const SONGS: Record<Mode, string[]> = {
-  christmas: ["E5 E5 E5:2 E5 E5 E5:2 E5 G5 C5 D5 E5:4 F5 F5 F5 F5 F5 E5 E5 E5 E5 D5 D5 E5 D5:2 G5:2",
-    "G4 C5 C5:.5 D5:.5 C5:.5 B4:.5 A4 A4 A4 D5 D5:.5 E5:.5 D5:.5 C5:.5 B4 G4 G4 E5 E5:.5 F5:.5 E5:.5 D5:.5 C5 A4 G4:.5 G4:.5 A4 D5 B4 C5:3"],
-  newyear: ["C4 F4:1.5 F4:.5 F4 A4 G4:1.5 F4:.5 G4 A4 F4:1.5 F4:.5 A4 C5 D5:3 D5 C5:1.5 A4:.5 A4 F4 G4:1.5 F4:.5 G4 A4 F4:1.5 D4:.5 D4 C4 F4:3"],
-};
-const SEMI: Record<string, number> = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
-
-function play(song: string, done: () => void) {
-  const ac = new AudioContext();
-  let t = ac.currentTime + 0.1;
-  for (const token of song.split(" ")) {
-    const [n, b = "1"] = token.split(":"), len = Number(b) * 0.34;
-    const f = 440 * 2 ** ((SEMI[n[0]] + 12 * (Number(n[1]) - 4)) / 12);
-    for (const [mult, vol] of [[1, 0.18], [2, 0.05]]) {  // bell: note plus a soft octave
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.type = "triangle"; o.frequency.value = f * mult;
-      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len);
-    }
-    t += len;
-  }
-  const id = setTimeout(done, (t - ac.currentTime) * 1000);
-  return () => { clearTimeout(id); ac.close(); };
-}
-
 const still = () => document.documentElement.classList.contains("reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** One canvas engine: "sky" = 3D snow or fireworks plus tap bursts; "tree" = rotating 3D light tree / globe. */
@@ -100,9 +75,6 @@ export default function Festive() {
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState<number[]>([]);
   const [wish, setWish] = useState("");
-  const [playing, setPlaying] = useState(false);
-  const stop = useRef<() => void>(() => {});
-  const songNo = useRef(0);
   const exam = path.startsWith("/exam") || isProctoring();
   const student = user?.role === "student";
   const active = exam ? null : mode;
@@ -114,15 +86,14 @@ export default function Festive() {
   useEffect(() => {
     const h = document.documentElement;
     if (active && student) h.dataset.festive = active; else delete h.dataset.festive;
-    if (!active) { stop.current(); setPlaying(false); setOpen(false); }
+    if (!active) setOpen(false);
     else if (student) {
       const key = `fx:${active}:${user!.id}:${new Date().toDateString()}`;
       try { if (!localStorage.getItem(key)) { localStorage.setItem(key, "1"); setOpened([]); setWish(""); setOpen(true); } } catch { /* no storage */ }
     }
   }, [active, student, user?.id]);
-  useEffect(() => () => stop.current(), []);
 
-  if (!active) return null;
+  if (!active) return <MusicBar mode={null} />;
   const now = new Date(), year = now.getFullYear() + (now.getMonth() > 5 ? 1 : 0);
   const days = Math.ceil((new Date(year, 0, 1).getTime() - now.getTime()) / 86400000);
   const name = user?.first_name || "friend";
@@ -131,16 +102,11 @@ export default function Festive() {
     setOpened((o) => [...o, i]);
     setWish(WISHES[active][((user?.id || 0) + i + now.getDate()) % 4].replace("{n}", name).replaceAll("{y}", String(year)));
   };
-  const music = () => {
-    stop.current();
-    if (playing) { setPlaying(false); return; }
-    const list = SONGS[active];
-    stop.current = play(list[songNo.current++ % list.length], () => setPlaying(false)); setPlaying(true);
-  };
-  const musicButton = <button onClick={music}>{playing ? "⏸ Stop music" : "♫ Play music"}</button>;
+  const musicButton = <button onClick={() => window.dispatchEvent(new Event("fx:music"))}>♫ Music</button>;
   return (
     <>
       <Scene mode={active} />
+      <MusicBar mode={active} />
       {open ? (
         <div className="fx-stage" role="dialog" aria-label={title}>
           <Scene mode={active} tree />

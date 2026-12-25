@@ -25,7 +25,7 @@ const flushers = new Set<() => Promise<unknown>>();
 export function onBeforeLogout(fn: () => Promise<unknown>) { flushers.add(fn); return () => { flushers.delete(fn); }; }
 
 const LOCAL = "amani_prefs";
-type Local = { language?: "en" | "sw"; theme?: string; accent?: string; text_size?: number; line_spacing?: number; dyslexia_font?: boolean; reduce_motion?: boolean; hc?: "dark" | "light" };
+type Local = { language?: "en" | "sw"; theme?: string; accent?: string; text_size?: number; line_spacing?: number; dyslexia_font?: boolean; reduce_motion?: boolean; hc?: "dark" | "light"; chosen?: boolean };  // chosen: the theme is her own pick, not the school default
 const readLocal = (): Local => { try { return JSON.parse(localStorage.getItem(LOCAL) || "{}"); } catch { return {}; } };
 
 /** ACC-01/02/06: put the student's choices on the page. Remembered on the phone too, so the login screen looks right. */
@@ -48,6 +48,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState("");
   const [localLang, setLocalLang] = useState<"en" | "sw">("en");
+  useEffect(() => {
+    const school = () => { if (!readLocal().language) setLocalLang("sw"); };
+    window.addEventListener("amani:deflang", school);
+    return () => window.removeEventListener("amani:deflang", school);
+  }, []);
   const lang = user?.language || localLang;
 
   const push = useCallback((u: User | null) => {
@@ -56,7 +61,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const l = readLocal();
     if (u) {
       setCurrentUser(u.id);  // offline downloads belong to one person: another person signing in here removes them
-      const merged: Local = { ...l, language: u.language, theme: u.theme, accent: u.accent, text_size: u.accessibility.text_size,
+      const merged: Local = { ...l, language: u.language, theme: u.theme, chosen: u.theme_custom, accent: u.accent, text_size: u.accessibility.text_size,
         line_spacing: u.accessibility.line_spacing, dyslexia_font: u.accessibility.dyslexia_font, reduce_motion: u.accessibility.reduce_motion };
       localStorage.setItem(LOCAL, JSON.stringify(merged));
       applyPrefs(merged);
@@ -110,14 +115,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const l = readLocal();
       if ("hc" in patch) { localStorage.setItem(LOCAL, JSON.stringify({ ...l, hc: patch.hc })); applyPrefs({ ...l, hc: patch.hc, ...user && { theme: user.theme } }); delete patch.hc; }
       if (Object.keys(patch).length === 0) return;
-      if (!user) { const m = { ...l, ...patch }; localStorage.setItem(LOCAL, JSON.stringify(m)); applyPrefs(m); if (patch.language) setLocalLang(patch.language); return; }
+      if (!user) { const m = { ...l, ...patch, ..."theme" in patch && { chosen: true } }; localStorage.setItem(LOCAL, JSON.stringify(m)); applyPrefs(m); if (patch.language) setLocalLang(patch.language); return; }
       // Show the choice at once and remember it on the phone; the server's answer only CONFIRMS it. Before, every step of a slider waited
       // for the server and each (older) answer put the page back to an older size, which made the text size jump up and down by itself.
       const mine = ++saveSeq.current;
       const cur = userRef.current || user;
       const ACC = ["text_size", "line_spacing", "dyslexia_font", "reduce_motion", "read_aloud"];
       const acc = Object.fromEntries(Object.entries(patch).filter(([k]) => ACC.includes(k)));
-      push({ ...cur, ..."language" in patch && { language: patch.language }, ..."theme" in patch && { theme: patch.theme }, ..."accent" in patch && { accent: patch.accent === "teal" ? "" : patch.accent }, accessibility: { ...cur.accessibility, ...acc } } as User);
+      push({ ...cur, ..."language" in patch && { language: patch.language }, ..."theme" in patch && { theme: patch.theme, theme_custom: true }, ..."accent" in patch && { accent: patch.accent === "teal" ? "" : patch.accent }, accessibility: { ...cur.accessibility, ...acc } } as User);
       try {
         const fresh = await api<User>("/me/", { method: "PATCH", body: patch });
         if (mine === saveSeq.current) push(fresh);

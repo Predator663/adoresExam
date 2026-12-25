@@ -18,3 +18,19 @@ html[data-festive] h1{text-shadow:0 0 18px rgba(255,209,102,.55)}
 .fx-wish{max-width:34ch;min-height:3em;font-size:1.1rem;margin:0;animation:fx-in .6s}
 html.reduce-motion .fx-stage *{animation:none}
 @media (prefers-reduced-motion:reduce){.fx-stage *{animation:none!important}}
+html[data-player]{--fxbar:calc(64px + env(safe-area-inset-bottom,0px))}
+html[data-player] body{padding-bottom:var(--fxbar)}
+html[data-player] .bottom{bottom:var(--fxbar);padding-bottom:0}
+html[data-player] .fx-stage{bottom:var(--fxbar)}
+html[data-player] .fx-dock{bottom:calc(76px + var(--fxbar))}
+html[data-player] :is(.bld-bar,.paper-actions,.bk-bar,.lk-bulk,.qe-bar){bottom:calc(var(--fxbar) + .5rem)}
+.fx-player{position:fixed;left:0;right:0;bottom:0;z-index:1100;height:var(--fxbar);padding:0 8px env(safe-area-inset-bottom,0px);display:flex;align-items:center;justify-content:center;gap:2px;background:#0b1830;color:#fff;border-top:1px solid #ffd166}
+.fx-player progress{position:absolute;top:0;left:0;width:100%;height:3px;appearance:none;border:0;background:#1f3356}
+.fx-player progress::-webkit-progress-bar{background:#1f3356}
+.fx-player progress::-webkit-progress-value{background:#ffd166}
+.fx-player progress::-moz-progress-bar{background:#ffd166}
+.fx-song{flex:1;min-width:0;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 .85rem/1.3 var(--font)}
+.fx-song small{display:block;opacity:.65;font-weight:400}
+.fx-player button{flex:none;width:38px;height:44px;border:0;border-radius:10px;background:none;color:#fff;font-size:1.05rem;cursor:pointer}
+.fx-player button[aria-pressed=true]{background:#24406b}
+.fx-player button[aria-pressed=false]{opacity:.45}

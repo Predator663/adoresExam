@@ -36,7 +36,7 @@ const clone = (x: any) => JSON.parse(JSON.stringify(x));
 const pretty = (k: string) => k.replace(/_/g, " ");
 
 export default function Settings() {
-  const { user } = useSession();
+  const { user, refresh } = useSession();
   const admin = user?.role === "admin" || user?.role === "super_admin";
   const [sec, setSec] = useState("school");
   const main = useLoad(() => api<any>("/settings/"));
@@ -77,6 +77,7 @@ export default function Settings() {
         if (gradeDirty) body.grade_scale = v.grade_scale;
         const r = await api<any>("/settings/", { method: "PATCH", body });
         base.current.v = clone(r); setV(clone(r));
+        if ("default_theme" in body) await refresh().catch(() => {});  // repaint this screen at once
       } catch (e: any) { bad.push(...errorLines(e.data?.errors || e.data, e.message)); }
     }
     if (gamKeys.length) {
@@ -171,7 +172,7 @@ function ProfileSec({ v, up, ch, reload }: P & { reload: () => void }) {
         <div className="st-grid" style={{ gridTemplateColumns: "1fr" }}>{text(v, "address", up, "Address", { maxLength: 200 })}</div>
       </Section>
       <Section icon="sun" title="Look and language" hint="What new users see before they pick their own." h={40} i={1}>
-        <Row title="Default theme" hint="Each person can still choose their own in their settings." stack changed={ch("default_theme")}><ThemePicker value={v.default_theme} onChange={(t) => up({ default_theme: t })} /></Row>
+        <Row title="Default theme" hint="For everyone who has not picked their own theme. If you picked one yourself, your screen will not change." stack changed={ch("default_theme")}><ThemePicker value={v.default_theme} onChange={(t) => up({ default_theme: t })} /></Row>
         <Row title="Holiday theme" hint="Changes every screen for the whole school. Never shown during an exam." changed={ch("festive_theme")}><Seg label="Holiday theme" value={v.festive_theme} onChange={(f) => up({ festive_theme: f })} opts={[["off", "Off"], ["christmas", "Christmas"], ["newyear", "New Year"]]} /></Row>
         <Row title="Default language" changed={ch("default_language")}><Seg label="Default language" value={v.default_language} onChange={(l) => up({ default_language: l })} opts={[["en", "English"], ["sw", "Kiswahili"]]} /></Row>
       </Section>

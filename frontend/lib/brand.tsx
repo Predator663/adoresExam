@@ -63,7 +63,11 @@ export function BrandProvider({ children }: { children: ReactNode }) {
       if (!alive) return;
       const nb = fromApi(d); setB(nb);
       // Nobody has chosen a theme on this device yet (not signed in): show the school's default theme.
-      try { if (!JSON.parse(localStorage.getItem("amani_prefs") || "{}").theme && d.default_theme) document.documentElement.dataset.theme = d.default_theme; } catch { /* keep the built-in look */ }
+      try {
+        const p = JSON.parse(localStorage.getItem("amani_prefs") || "{}");
+        if (!p.chosen && d.default_theme) { document.documentElement.dataset.theme = d.default_theme; localStorage.setItem("amani_prefs", JSON.stringify({ ...p, theme: d.default_theme })); }
+      } catch { /* keep the built-in look */ }
+      if (d.default_language === "sw") window.dispatchEvent(new CustomEvent("amani:deflang"));  // signed-out screens follow the school
       try { localStorage.setItem(KEY(), JSON.stringify(nb)); } catch { /* private mode */ }
     }).catch(() => { /* keep the saved copy; the page still works */ });
     return () => { alive = false; };
