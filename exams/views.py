@@ -944,14 +944,14 @@ class ExamViewSet(viewsets.ModelViewSet):
         Body: exam_question_id, answer, [content], [marks], [explanation], reason, [preview], [notify], [update_bank]."""
         exam = self.get_object()
         d = request.data
+        sent = d.get("fixes") or [d]  # several questions at once, or one
         try:
-            eq_id = int(d.get("exam_question_id"))
-        except (TypeError, ValueError):
+            fixes = [(int(x.get("exam_question_id")), {k: x[k] for k in ("answer", "content", "marks", "explanation") if k in x}) for x in sent]
+        except (TypeError, ValueError, AttributeError):
             raise ValidationError({"detail": "Choose the question to correct."})
-        changes = {k: d[k] for k in ("answer", "content", "marks", "explanation") if k in d}
         try:
-            return Response(corrections.correct(exam.pk, eq_id, changes, d.get("reason"), request.user, preview=d.get("preview") is True,
-                                                notify=d.get("notify") is not False, update_bank=d.get("update_bank") is not False))
+            return Response(corrections.correct_many(exam.pk, fixes, d.get("reason"), request.user, preview=d.get("preview") is True,
+                                                     notify=d.get("notify") is not False, update_bank=d.get("update_bank") is not False))
         except ExamError as e:
             return Response({"detail": e.message, "code": e.code}, status=e.status)
 

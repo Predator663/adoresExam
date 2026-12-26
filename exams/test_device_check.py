@@ -11,6 +11,7 @@ class DeviceCheckTests(AnalyticsBase):
         super().setUp()
         cache.clear()
         self.exam = Exam.objects.create(title="Maths", subject=self.maths, start_at=self.start, end_at=self.end, duration_minutes=30, status=Exam.SCHEDULED)
+        self.exam.students.add(self.amina)
         self.url = f"/api/student/exams/{self.exam.pk}/device-check/"
         self.sc = self.client_for(self.amina)
 

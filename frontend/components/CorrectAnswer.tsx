@@ -1,7 +1,7 @@
 "use client";
-/* Admin: a wrong answer key found AFTER the exam. Pick the question, fix the key, see exactly who it changes (a preview that changes
+/* Admin: a wrong answer key found AFTER the exam. Fix every key that is wrong, see exactly who it changes (a preview that changes
    nothing), then apply: every result is re-marked in one go and the students whose result moved are told. Server: exams/corrections.py. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal, useLoad } from "@/components/ui";
 import { api, friendly } from "@/lib/api";
@@ -140,63 +140,39 @@ function Summary({ r, done }: { r: any; done?: boolean }) {
   );
 }
 
-function Dialog({ exam, q, onClose, onDone }: { exam: any; q: any; onClose: () => void; onDone: () => void }) {
+/** Edit one question's key. Nothing is sent: the fix joins the list, and the whole list is saved together. */
+function Dialog({ exam, q, draft, onClose, onSave }: { exam: any; q: any; draft: any; onClose: () => void; onSave: (fix: any, next: boolean) => void }) {
   const key = useLoad(() => api<any>(`/exams/${exam.id}/question-key/?eq=${q.id}`), [q.id]);
-  const [ans, setAns] = useState<any>(null), [content, setContent] = useState<any>(null), [marks, setMarks] = useState(""), [expl, setExpl] = useState(""), [reason, setReason] = useState("");
-  const [notify, setNotify] = useState(true), [bank, setBank] = useState(true), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [res, setRes] = useState<any>(null), [applied, setApplied] = useState(false);
+  const [ans, setAns] = useState<any>(null), [content, setContent] = useState<any>(null), [marks, setMarks] = useState(""), [expl, setExpl] = useState(""), [rev, setRev] = useState(0);
   const k = key.data;
-  const [rev, setRev] = useState(0);
+  const copy = (x: any) => JSON.parse(JSON.stringify(x));
+  useEffect(() => { if (k && ans === null) { setAns(copy(draft?.answer ?? k.answer)); setContent(copy(draft?.content ?? k.content)); setMarks(String(draft?.marks ?? k.marks ?? "")); setExpl(draft?.explanation ?? k.explanation ?? ""); } }, [k]); // eslint-disable-line react-hooks/exhaustive-deps
   const accept = (m: any) => {
     const add = (list: string[] = []) => (list.includes(m.text) ? list : [...list, m.text]);
     setAns(m.blank ? { ...ans, blanks: { ...ans.blanks, [m.blank]: { accepted: add(ans.blanks[m.blank]?.accepted) } } } : { ...ans, accepted: add(ans.accepted) });
-    setRev(rev + 1); setRes(null);
+    setRev(rev + 1);
   };
-  useEffect(() => { if (k && ans === null) { setAns(JSON.parse(JSON.stringify(k.answer))); setContent(JSON.parse(JSON.stringify(k.content))); setMarks(String(k.marks ?? "")); setExpl(k.explanation || ""); } }, [k]); // eslint-disable-line react-hooks/exhaustive-deps
-  const body = (preview: boolean) => ({ exam_question_id: q.id, answer: ans, ...(k?.qtype === "ordering" ? { content } : {}), marks: marks === "" ? undefined : Number(marks), explanation: expl, reason: reason.trim(), preview, notify, update_bank: bank });
-  async function go(preview: boolean) {
-    setBusy(true); setErr("");
-    try { const r = await api<any>(`/exams/${exam.id}/correct-question/`, { body: body(preview) }); setRes(r); if (!preview) { setApplied(true); onDone(); } } catch (e) { setErr(friendly(e)); }
-    setBusy(false);
-  }
-  const edited = () => { setRes(null); setErr(""); };
-  const previewRef = useRef<HTMLDivElement>(null), errRef = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (res && !applied) previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [res, applied]); // on a phone the preview opens below the fold
-  useEffect(() => { if (err) errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [err]);
-  const pub = exam.status === "published";
+  const same = !k || !ans || (JSON.stringify(ans) === JSON.stringify(k.answer) && Number(marks) === Number(k.marks ?? 0) && expl === (k.explanation || ""));
+  const save = (next: boolean) => onSave({ exam_question_id: q.id, number: q.position, answer: ans, ...(k.qtype === "ordering" ? { content } : {}), marks: marks === "" ? undefined : Number(marks), explanation: expl }, next);
 
   return (
     <Modal label={`Fix the answer to question ${q.position}`} onClose={onClose}>
       <div className="ca">
         <div className="ca-head"><h2>Fix the answer to question {q.position}</h2><button type="button" className="btn ca-x" aria-label="Close" onClick={onClose}>✕</button></div>
-        {key.error ? <p className="no" role="alert">⚠ {key.error}</p> : !k ? <p className="muted">Loading…</p> : applied && res ? (
-          <>
-            <p className="ok ca-done" role="status">✓ Corrected. Every result was re-marked{res.visible_now ? res.changed ? " and the students whose result moved were told." : "." : ". Students will see the corrected marks when results are published."}</p>
-            <Summary r={res} done />
-            <div className="ca-acts"><button type="button" className="btn primary" onClick={onClose}>Close</button></div>
-          </>
-        ) : (
+        {key.error ? <p className="no" role="alert">⚠ {key.error}</p> : !k || !ans ? <p className="muted">Loading…</p> : (
           <>
             <div className="ca-q"><p className="muted small">{TYPE_NAME[k.qtype] || k.qtype} · {k.marks} mark{k.marks === 1 ? "" : "s"}{k.stats.percent_correct !== null ? ` · ${k.stats.percent_correct}% of those who answered got it fully right` : ""}</p>
               <p className="ca-prompt">{plain(k.prompt).slice(0, 400)}</p></div>
             <h3>The right answer</h3>
-            {ans && k.near?.length > 0 && <div><p><b>Marked wrong</b> (tap to accept, then preview)</p>{k.near.map((m: any) => <button type="button" key={m.blank + m.text} className="chip" onClick={() => accept(m)}>{m.blank ? `Blank ${m.blank}: ` : ""}{m.text} × {m.count}</button>)}</div>}
-            {ans && <div key={rev} onChangeCapture={edited} onClickCapture={edited}><KeyEditor k={k} ans={ans} setAns={setAns} content={content} setContent={setContent} /></div>}
+            {k.near?.length > 0 && <div><p><b>Marked wrong</b> (tap to accept)</p>{k.near.map((m: any) => <button type="button" key={m.blank + m.text} className="chip" onClick={() => accept(m)}>{m.blank ? `Blank ${m.blank}: ` : ""}{m.text} × {m.count}</button>)}</div>}
+            <div key={rev}><KeyEditor k={k} ans={ans} setAns={setAns} content={content} setContent={setContent} /></div>
             <details className="ca-more"><summary>Change the marks or the explanation (optional)</summary>
-              <label className="field"><span>Marks for this question</span><input className="input" type="number" min={0.5} step="0.5" value={marks} onChange={(e) => { setMarks(e.target.value); edited(); }} /></label>
-              <label className="field"><span>Explanation students see</span><textarea className="input" rows={3} value={expl} onChange={(e) => { setExpl(e.target.value); edited(); }} /></label></details>
-            <label className="field"><span>Reason (students and teachers will see this)</span><input className="input" maxLength={300} placeholder="e.g. The key said A but B is correct" value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-            <div className="ca-opt2">
-              <label><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Tell the students whose result changes{pub ? "" : " (once results are published they see the corrected mark anyway)"}</label>
-              <label><input type="checkbox" checked={bank} onChange={(e) => setBank(e.target.checked)} /> Fix the question in the question bank and in exams not started yet</label>
-            </div>
-            {err && <p ref={errRef} className="no" role="alert">⚠ {err}</p>}
-            {res && !applied && (
-              <div ref={previewRef} className="ca-preview"><h3>What this will change</h3><Summary r={res} />
-                <p className="small muted">{pub ? "Results are published: students see the new mark straight away." : "Results are not published yet: nothing is shown to students until then."} Nothing has been changed yet.</p></div>
-            )}
+              <label className="field"><span>Marks for this question</span><input className="input" type="number" min={0.5} step="0.5" value={marks} onChange={(e) => setMarks(e.target.value)} /></label>
+              <label className="field"><span>Explanation students see</span><textarea className="input" rows={3} value={expl} onChange={(e) => setExpl(e.target.value)} /></label></details>
+            <p className="small muted">Nothing is changed yet. Add every question you need, then save them together.</p>
             <div className="ca-acts">
-              <button type="button" className="btn" disabled={busy || !reason.trim()} onClick={() => go(true)}>{busy && !res ? "Checking…" : res ? "↻ Check again" : "👁 See what changes"}</button>
-              {res && !applied && <button type="button" className="btn primary" disabled={busy} onClick={() => { if (confirm(`Apply this correction and re-mark ${res.students} result${res.students === 1 ? "" : "s"}?`)) go(false); }}>{busy ? "Applying…" : `✓ Apply and re-mark ${res.students}`}</button>}
+              <button type="button" className="btn primary" disabled={same} onClick={() => save(true)}>＋ Add and go to next</button>
+              <button type="button" className="btn" disabled={same} onClick={() => save(false)}>Add to list</button>
               <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
             </div>
           </>
@@ -206,9 +182,51 @@ function Dialog({ exam, q, onClose, onDone }: { exam: any; q: any; onClose: () =
   );
 }
 
+/** The list of fixes waiting to be saved: preview what they change together, then apply them in one go. */
+function Pending({ exam, fixes, remove, onApplied }: { exam: any; fixes: any[]; remove: (id: number) => void; onApplied: (r: any) => void }) {
+  const [reason, setReason] = useState(""), [notify, setNotify] = useState(true), [bank, setBank] = useState(true);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [res, setRes] = useState<any>(null);
+  useEffect(() => { setRes(null); setErr(""); }, [fixes]);  // an edited list needs a fresh preview
+  async function go(preview: boolean) {
+    setBusy(true); setErr("");
+    try {
+      const r = await api<any>(`/exams/${exam.id}/correct-question/`, { body: { fixes: fixes.map(({ number, ...f }) => f), reason: reason.trim(), preview, notify, update_bank: bank } });
+      if (preview) setRes(r); else onApplied(r);
+    } catch (e) { setErr(friendly(e)); }
+    setBusy(false);
+  }
+  return (
+    <div className="ca ca-preview">
+      <h3>{fixes.length} fix{fixes.length === 1 ? "" : "es"} waiting to be saved</h3>
+      {fixes.map((f) => <div key={f.exam_question_id} className="ca-line"><span className="grow small">Question {f.number}</span><button type="button" className="btn ghost" onClick={() => remove(f.exam_question_id)}>Remove</button></div>)}
+      <label className="field"><span>Reason for all of them (students and teachers will see this)</span><input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <div className="ca-opt2">
+        <label><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Tell the students whose result changes (one message each)</label>
+        <label><input type="checkbox" checked={bank} onChange={(e) => { setBank(e.target.checked); setRes(null); }} /> Fix the questions in the question bank and in exams not started yet</label>
+      </div>
+      {err && <p className="no" role="alert">⚠ {err}</p>}
+      {res && <><h3>What this will change</h3><Summary r={res} /></>}
+      <div className="ca-acts">
+        <button type="button" className="btn" disabled={busy || !reason.trim()} onClick={() => go(true)}>{busy && !res ? "Checking…" : "👁 See what changes"}</button>
+        {res && <button type="button" className="btn primary" disabled={busy || !reason.trim()} onClick={() => { if (confirm(`Save ${fixes.length} fix(es) and re-mark ${res.students} result(s)?`)) go(false); }}>{busy ? "Saving…" : `✓ Save all and re-mark ${res.students}`}</button>}
+      </div>
+    </div>
+  );
+}
+
 /** The "fix a wrong answer" section of an exam's admin panel (closed or published exams): a button per question, and the history of corrections. */
 export default function CorrectAnswer({ exam, paper, reload }: { exam: any; paper: any[]; reload: () => void }) {
   const [open, setOpen] = useState<any>(null), [showAll, setShowAll] = useState<number | null>(null), [full, setFull] = useState<Record<number, any[]>>({}), [loadingFull, setLoadingFull] = useState(false);
+  const store = `ca:fixes:${exam.id}`;
+  const [fixes, setFixes] = useState<any[]>(() => { try { return JSON.parse(sessionStorage.getItem(store) || "[]"); } catch { return []; } });
+  const [done, setDone] = useState<any>(null);
+  useEffect(() => { try { sessionStorage.setItem(store, JSON.stringify(fixes)); } catch { /* private mode */ } }, [fixes, store]);
+  const draftOf = (id: number) => fixes.find((f) => f.exam_question_id === id);
+  const save = (fix: any, next: boolean) => {
+    setFixes([...fixes.filter((f) => f.exam_question_id !== fix.exam_question_id), fix].sort((a, b) => a.number - b.number));
+    setDone(null);
+    setOpen(next ? paper.find((p) => !p.voided && p.position > fix.number) || null : null);
+  };
   async function loadFull() {
     setLoadingFull(true);
     try { const all = await api<any[]>(`/exams/${exam.id}/corrections/?full=1`); const m: Record<number, any[]> = {}; all.forEach((c) => { m[c.id] = c.changes; }); setFull(m); } catch { /* the first 20 stay visible */ }
@@ -221,7 +239,10 @@ export default function CorrectAnswer({ exam, paper, reload }: { exam: any; pape
       <p className="muted small">If a question had the wrong answer saved, fix it here. You see who it changes first; then every result is re-marked and the students are told. Use “Void” instead when the question itself is faulty.</p>
       {paper.map((p) => (
         <div key={p.id} className="ca-line"><span className="grow small">{p.position}. {plain(p.prompt).slice(0, 80)}{p.voided ? " — voided" : ""}</span>
-          {!p.voided && <button type="button" className="btn" onClick={() => setOpen(p)}>✎ Fix answer</button>}</div>))}
+          {!p.voided && <button type="button" className="btn" onClick={() => setOpen(p)}>{draftOf(p.id) ? "✓ Added · edit" : "✎ Fix answer"}</button>}</div>))}
+      {fixes.length > 0 && <Pending exam={exam} fixes={fixes} remove={(id) => setFixes(fixes.filter((f) => f.exam_question_id !== id))}
+        onApplied={(r) => { setFixes([]); setDone(r); hist.reload(); reload(); }} />}
+      {done && <div className="ca"><p className="ok ca-done" role="status">✓ Saved. Every result was re-marked{done.visible_now ? "." : ". Students will see the corrected marks when results are published."}</p><Summary r={done} done /></div>}
       {hist.data && hist.data.length > 0 && (
         <div className="ca-hist"><h3>Corrections made</h3>
           {hist.data.map((c) => (
@@ -239,7 +260,7 @@ export default function CorrectAnswer({ exam, paper, reload }: { exam: any; pape
         </div>
       )}
       {/* in document.body, so no parent (page animation, stacking order) can trap it under the top bar or make it scroll with the page */}
-      {open && createPortal(<Dialog exam={exam} q={open} onClose={() => setOpen(null)} onDone={() => { hist.reload(); reload(); }} />, document.body)}
+      {open && createPortal(<Dialog key={open.id} exam={exam} q={open} draft={draftOf(open.id)} onClose={() => setOpen(null)} onSave={save} />, document.body)}
     </div>
   );
 }

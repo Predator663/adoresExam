@@ -344,6 +344,10 @@ class EditableMessageTests(GuardianBase):
 
     def test_untouched_wording_gives_exactly_the_old_message(self):
         self.load()
+        from core.models import SchoolSettings
+        school = SchoolSettings.load()
+        school.school_name, school.short_name = "Amani Girls Secondary School", "Amani Girls"
+        school.save()
         sw = gsvc.DEFAULT_MESSAGES
         self.send(dry_run=False, message_sw=sw["sw"], message_en=sw["en"])
         j = SmsJob.objects.filter(guardian__language="sw").first()
@@ -443,7 +447,7 @@ class ResendTests(GuardianBase):
         self.assertEqual((r.status_code, r.json()["queued"]), (201, 1))
         job = SmsJob.objects.filter(status=SmsJob.QUEUED).get()
         self.assertEqual(crypto.decrypt(job.to_enc), "+255699111222")
-        pw = [l for l in crypto.decrypt(job.body_enc).split("\n") if self.amina.username in l][0].split("password ")[1].strip().rstrip(",")
+        pw = [l for l in crypto.decrypt(job.body_enc).split("\n") if self.amina.username in l][0].replace("nenosiri ", "password ").split("password ")[1].strip().rstrip(",.")
         self.amina.refresh_from_db()
         self.assertTrue(self.amina.check_password(pw))
         self.assertTrue(AuditLog.objects.filter(action="sms.queue").exists())

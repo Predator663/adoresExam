@@ -139,6 +139,22 @@ class CorrectionTests(Base):
         self.assertEqual(c.post(url, {"exam_question_id": 999999, "answer": {"correct": "b"}, "reason": "x"}, format="json").status_code, 404)
         self.assertEqual(ExamCorrection.objects.count(), 0)
 
+    def test_several_questions_are_saved_together_or_not_at_all(self):
+        c = self.client_for(self.admin)
+        url = f"/api/exams/{self.exam.pk}/correct-question/"
+        other = self.exam.questions.exclude(pk=self.q1.pk).first()
+        fix = lambda q, a: {"exam_question_id": q.pk, "answer": {"correct": a}}
+        def change(q):
+            return next(o["id"] for o in q.payload["content"]["options"] if o["id"] != q.payload["answer"]["correct"])
+        bad = {"fixes": [fix(self.q1, change(self.q1)), fix(other, "z")], "reason": "x"}
+        self.assertEqual(c.post(url, bad, format="json").status_code, 400)
+        self.assertEqual(ExamCorrection.objects.count(), 0)  # the good one was not saved either
+        good = {"fixes": [fix(self.q1, change(self.q1)), fix(other, change(other))], "reason": "x"}
+        seen = c.post(url, {**good, "preview": True}, format="json")
+        self.assertEqual((seen.status_code, seen.json()["questions"], ExamCorrection.objects.count()), (200, 2, 0), seen.content)
+        self.assertEqual(c.post(url, good, format="json").status_code, 200)
+        self.assertEqual(ExamCorrection.objects.count(), 2)
+
     def test_only_administrators_correct(self):
         t = User.objects.create(username="mwalimu", role="teacher", password=make_password("Tch3r-pass!"))
         TeacherAssignment.objects.create(teacher=t, subject=self.subject)

@@ -48,8 +48,10 @@ class PublicFormTests(ApplyBase):
         self.assertEqual(r.status_code, 201, r.content)
 
     def test_bad_input_is_refused_with_the_field_named(self):
+        from django.core.cache import cache
         for over, field in (({"school_name": ""}, "school_name"), ({"email": "nope"}, "email"), ({"phone": "12"}, "phone"), ({"agree": False}, "agree"),
                             ({"expected_students": "many"}, "expected_students"), ({"requested_domain": "no spaces here"}, "requested_domain")):
+            cache.clear()  # the form is rate limited; this test is about the validation
             r = self.apply(**over)
             self.assertEqual((r.status_code, r.json().get("field")), (400, field), over)
         self.assertEqual(SchoolApplication.objects.count(), 0)

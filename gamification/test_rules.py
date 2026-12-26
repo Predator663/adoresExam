@@ -35,15 +35,15 @@ class LevelTests(unittest.TestCase):
     def test_srs_thresholds(self):
         names = {0: "Beginner", 199: "Beginner", 200: "Learner", 499: "Learner", 500: "Achiever", 999: "Achiever",
                  1000: "Scholar", 1999: "Scholar", 2000: "Star", 3499: "Star", 3500: "Champion", 4999: "Champion",
-                 5000: "Genius", 99999: "Genius"}
+                 5000: "Genius", 6999: "Genius", 7000: "Master", 99999: "Grandmaster"}
         for xp, name in names.items():
             self.assertEqual(rules.level_for(xp)["name"], name, xp)
 
     def test_progress_to_next(self):
         lv = rules.level_for(350)  # level 2 (200) -> level 3 (500)
         self.assertEqual((lv["level"], lv["next_level"], lv["xp_to_next"], lv["progress_percent"]), (2, 3, 150, 50.0))
-        top = rules.level_for(6000)
-        self.assertEqual((top["level"], top["next_level"], top["xp_to_next"], top["progress_percent"]), (7, None, 0, 100.0))
+        top = rules.level_for(40000)
+        self.assertEqual((top["level"], top["next_level"], top["xp_to_next"], top["progress_percent"]), (15, None, 0, 100.0))
 
     def test_negative_and_unsorted_input_are_safe(self):
         self.assertEqual(rules.level_for(-5)["level"], 1)

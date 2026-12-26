@@ -366,19 +366,19 @@ class BuilderTests(Base):
 
     def test_bank_pages_filters_and_usage(self):
         ids = [self.t.post("/api/questions/", self.body(topic="Algebra" if i % 2 else "Geometry", prompt=f"Q{i}", submit=True), format="json").data["id"] for i in range(7)]
-        self.t.post("/api/questions/", self.body(prompt="draft one"), format="json")  # draft: never listed
+        self.t.post("/api/questions/", self.body(prompt="draft one"), format="json")  # her own draft: listed too, labelled "Draft"
         r = self.t.get(f"/api/exams/{self.exam.pk}/bank/?page_size=3").data
-        self.assertEqual((r["count"], r["pages"], len(r["results"])), (7, 3, 3))
+        self.assertEqual((r["count"], r["pages"], len(r["results"])), (8, 3, 3))
         self.assertEqual(sorted(r["topics"]), ["Algebra", "Geometry"])
-        self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?page_size=3&page=3").data["results"].__len__(), 1)
-        self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?topic=Algebra").data["count"], 3)
+        self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?page_size=3&page=3").data["results"].__len__(), 2)
+        self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?topic=Algebra").data["count"], 4)
         self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?q=Q3").data["count"], 1)
         # use two questions in another exam -> they count as "used"
         other = Exam.objects.create(title="Older", subject=self.subject, status=Exam.DRAFT)
         for pos, qid in enumerate(ids[:2], start=1):
             ExamQuestion.objects.create(exam=other, position=pos, source_id=qid, payload=mcq())
         self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?usage=used").data["count"], 2)
-        self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?usage=unused").data["count"], 5)
+        self.assertEqual(self.t.get(f"/api/exams/{self.exam.pk}/bank/?usage=unused").data["count"], 6)
 
     def test_pick_returns_random_unselected_questions(self):
         ids = [self.t.post("/api/questions/", self.body(prompt=f"Q{i}", submit=True), format="json").data["id"] for i in range(4)]

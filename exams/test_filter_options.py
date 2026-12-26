@@ -29,8 +29,8 @@ class FilterOptionTests(Base):
 
     def test_a_teacher_sees_topics_of_her_own_subjects_only(self):
         physics = Subject.objects.create(name="Physics")
-        self.q(self.subject, "Algebra"); self.q(physics, "Optics")
         teacher = User.objects.create(username="t1", role="teacher", password=make_password("Teach3r-pass!"))
+        self.q(self.subject, "Algebra", by=teacher); self.q(physics, "Optics", by=teacher); self.q(self.subject, "Colleague's")
         TeacherAssignment.objects.create(teacher=teacher, subject=self.subject)
         self.assertEqual(self.client_for(teacher).get("/api/questions/topics/").json(), ["Algebra"])
 

@@ -80,6 +80,10 @@ class SchoolScopedTests(TestCase):
 
 class BrandingTests(TestCase):
     def test_branding_is_public_and_derives_the_short_name(self):
+        from core.models import SchoolSettings
+        s = SchoolSettings.load()
+        s.school_name = "Amani Girls Secondary School"
+        s.save()
         r = self.client.get("/api/branding/")  # no login: the login page needs it
         self.assertEqual(r.status_code, 200)
         d = r.json()

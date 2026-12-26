@@ -155,10 +155,9 @@ class ParentUploadTests(AnalyticsBase):
 
     def test_if_linking_fails_no_student_is_created(self):
         r = self.validate("A,X,X1,Form 1,A,Mama X,0712345678,,,,\nB,X,X2,Form 1,A,Mama X,0712345678,,,,\n")
-        self.a.raise_request_exception = False  # let the test see the 500 instead of the exception
         with mock.patch("guardians.services.commit_rows", side_effect=RuntimeError("boom")):
             c = self.a.post(f"/api/students/bulk-upload/{r.json()['batch_id']}/confirm/", {"skip_invalid": True}, format="json")
-        self.assertEqual(c.status_code, 500)
+        self.assertEqual(c.status_code, 400)  # a plain message, and nothing saved
         self.assertEqual(User.objects.filter(index_number__in=["X1", "X2"]).count(), 0)
         self.assertEqual(BulkUploadBatch.objects.get(pk=r.json()["batch_id"]).status, BulkUploadBatch.PENDING)
 

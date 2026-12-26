@@ -1,6 +1,7 @@
 import io
 import re
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
 from django.core.files.base import ContentFile
@@ -228,10 +229,10 @@ def clean_settings(data):
         else:
             errors["default_language"] = "Choose en or sw."
     if "festive_theme" in data:
-        if data["festive_theme"] in ("off", "christmas", "newyear"):
+        if data["festive_theme"] in ("off", "auto", "christmas", "newyear"):
             clean["festive_theme"] = data["festive_theme"]
         else:
-            errors["festive_theme"] = "Choose off, christmas or newyear."
+            errors["festive_theme"] = "Choose off, auto, christmas or newyear."
     if "grade_scale" in data:
         problems = grading.validate_scale(data["grade_scale"])
         if problems:
@@ -241,6 +242,19 @@ def clean_settings(data):
     return clean, errors
 
 
+def festive_now(s):
+    """The theme on screen today. "auto": Christmas 1-30 December, New Year 31 December to 7 January (school's own date)."""
+    if s.festive_theme != "auto":
+        return s.festive_theme
+    try:
+        today = timezone.localtime(timezone=ZoneInfo(s.timezone))
+    except (KeyError, ValueError):
+        today = timezone.localtime()
+    if today.month == 12:
+        return "christmas" if today.day <= 30 else "newyear"
+    return "newyear" if today.month == 1 and today.day <= 7 else "off"
+
+
 def brand_of(s):
     """What the web app shows as the school's identity. Used before login too (see `branding`)."""
     name = s.school_name.strip()
@@ -248,7 +262,7 @@ def brand_of(s):
     return {
         "school_name": name, "short_name": short, "contact_email": s.contact_email, "contact_phone": s.contact_phone,
         "address": s.address, "logo_url": s.logo.url if s.logo else None,
-        "festive_theme": s.festive_theme, "default_theme": s.default_theme, "default_language": s.default_language,
+        "festive_theme": festive_now(s), "default_theme": s.default_theme, "default_language": s.default_language,
         "timezone": s.timezone, "phone_dial": s.phone_dial, "level_label": s.level_label, "level_max": s.level_max,
     }
 

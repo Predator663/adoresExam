@@ -173,7 +173,7 @@ function ProfileSec({ v, up, ch, reload }: P & { reload: () => void }) {
       </Section>
       <Section icon="sun" title="Look and language" hint="What new users see before they pick their own." h={40} i={1}>
         <Row title="Default theme" hint="For everyone who has not picked their own theme. If you picked one yourself, your screen will not change." stack changed={ch("default_theme")}><ThemePicker value={v.default_theme} onChange={(t) => up({ default_theme: t })} /></Row>
-        <Row title="Holiday theme" hint="Changes every screen for the whole school. Never shown during an exam." changed={ch("festive_theme")}><Seg label="Holiday theme" value={v.festive_theme} onChange={(f) => up({ festive_theme: f })} opts={[["off", "Off"], ["christmas", "Christmas"], ["newyear", "New Year"]]} /></Row>
+        <Row title="Holiday theme" hint="Changes every screen for the whole school. Automatic: Christmas 1–30 December, New Year 31 December to 7 January. Never shown during an exam." changed={ch("festive_theme")}><Seg label="Holiday theme" value={v.festive_theme} onChange={(f) => up({ festive_theme: f })} opts={[["off", "Off"], ["auto", "Automatic"], ["christmas", "Christmas"], ["newyear", "New Year"]]} /></Row>
         <Row title="Default language" changed={ch("default_language")}><Seg label="Default language" value={v.default_language} onChange={(l) => up({ default_language: l })} opts={[["en", "English"], ["sw", "Kiswahili"]]} /></Row>
       </Section>
       <Section icon="globe" title="Region and classes" hint="Time zone, parents' phone numbers and what your classes are called." h={170} i={2}>

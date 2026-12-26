@@ -53,7 +53,15 @@ def _ids(content):
 
 def _norm(p):
     """The correctable parts, with a missing explanation equal to an empty one (so "nothing changed" is detected)."""
-    v = view(p)
+    def bare(x):  # an option that is simply off (no image, no algebra rule...) is the same as one that was never saved
+        if isinstance(x, list):
+            return [bare(i) for i in x]
+        if not isinstance(x, dict):
+            return x
+        off = ("image", "alt_text", "numeric", "algebra", "round", "exact", "lenient", "case_sensitive", "ignore_punct")
+        return {k: bare(i) for k, i in x.items() if not (k in off and i in (None, "", False))}
+
+    v = bare(view(p))
     v["explanation"] = v.get("explanation") or ""
     return v
 
@@ -154,9 +162,17 @@ def key_info(eq):
 
 # ---------------------------------------------------------------- the correction
 def correct(exam_id, eq_id, changes, reason, by, *, preview=False, notify=True, update_bank=True):
+    """One question: see correct_many."""
+    return correct_many(exam_id, [(eq_id, changes)], reason, by, preview=preview, notify=notify, update_bank=update_bank)
+
+
+def correct_many(exam_id, fixes, reason, by, *, preview=False, notify=True, update_bank=True):
+    """Fix several answer keys together: all or nothing, ONE re-mark of every result, ONE message per student. fixes = [(exam_question_id, changes)]."""
     reason = (reason or "").strip()
     if not reason:
         raise ExamError("Please give a reason: students and teachers will be shown it.", 400, "reason_required")
+    if not fixes or len({i for i, _ in fixes}) != len(fixes):
+        raise ExamError("Send each question to correct once.", 400, "bad_fixes")
     now = timezone.now()
     with transaction.atomic():
         exam = Exam.objects.select_for_update().select_related("subject").get(pk=exam_id)  # one correction at a time per exam
@@ -164,22 +180,35 @@ def correct(exam_id, eq_id, changes, reason, by, *, preview=False, notify=True, 
         exam.refresh_from_db()
         if exam.status not in (Exam.CLOSED, Exam.PUBLISHED):
             raise ExamError("A question can be corrected only after the exam has closed.", 409, "not_closed")
-        eq = exam.questions.select_for_update().filter(pk=eq_id).first()
-        if eq is None:
-            raise ExamError("That question is not in this exam.", 404, "no_question")
-        if eq.voided:
-            raise ExamError("This question was voided, so it counts for nobody. Nothing to correct.", 409, "voided")
-        before = copy.deepcopy(eq.payload)
-        after = build_payload(before, changes)
-        if _norm(after) == _norm(before):
-            raise ExamError("That is exactly what is saved already: nothing to correct.", 400, "no_change")
+
+        ready = []
+        for eq_id, changes in fixes:
+            eq = exam.questions.select_for_update().filter(pk=eq_id).first()
+            if eq is None:
+                raise ExamError("That question is not in this exam.", 404, "no_question")
+            where = f"Question {eq.position}: " if len(fixes) > 1 else ""
+            if eq.voided:
+                raise ExamError(where + "This question was voided, so it counts for nobody. Nothing to correct.", 409, "voided")
+            before = copy.deepcopy(eq.payload)
+            try:
+                after = build_payload(before, changes)
+            except ExamError as e:
+                raise ExamError(where + e.message, e.status, e.code)
+            if _norm(after) == _norm(before):
+                raise ExamError(where + "That is exactly what is saved already: nothing to correct.", 400, "no_change")
+            ready.append((eq, before, after))
+        ready.sort(key=lambda r: r[0].position)
 
         attempts = list(exam.attempts.exclude(status=Attempt.IN_PROGRESS).select_related("exam", "student__school_class").prefetch_related("answers"))
         old = {r.attempt_id: _snap(r) for r in Result.objects.filter(attempt_id__in=[a.pk for a in attempts])}
-        eq.payload = after
-        eq.save(update_fields=["payload"])
+        answers = Answer.objects.filter(exam_question__in=[r[0] for r in ready], attempt__in=attempts).values_list("exam_question_id", "attempt_id", "marks_awarded")
+        had = {(q, a): m for q, a, m in answers.all()}
+        corrs = []
+        for eq, before, after in ready:
+            eq.payload = after
+            eq.save(update_fields=["payload"])
+            corrs.append(ExamCorrection.objects.create(exam=exam, exam_question=eq, number=eq.position, by=by, reason=reason[:300], before=view(before), after=view(after)))
         paper = list(exam.questions.all())  # loaded once for every student (compute_result would otherwise reload every question's JSON per student)
-        corr = ExamCorrection.objects.create(exam=exam, exam_question=eq, number=eq.position, by=by, reason=reason[:300], before=view(before), after=view(after))
 
         moved, up, down = [], 0, 0
         for a in attempts:
@@ -191,7 +220,6 @@ def correct(exam_id, eq_id, changes, reason, by, *, preview=False, notify=True, 
                 # only a result she has already been able to see is "updated": otherwise she would be shown a mark she never saw
                 res.revision, res.corrected_at, res.previous = res.revision + 1, now, prev
                 res.save(update_fields=["revision", "corrected_at", "previous"])
-            ResultChange.objects.create(correction=corr, result=res, student=a.student, before=prev, after=now_snap)
             up += now_snap["percent"] > prev["percent"]
             down += now_snap["percent"] < prev["percent"]
             moved.append((a, res, prev, now_snap))
@@ -201,45 +229,53 @@ def correct(exam_id, eq_id, changes, reason, by, *, preview=False, notify=True, 
                     gam.reconcile_exam_rewards(a, res)
             except Exception:
                 pass
-        corr.students, corr.changed, corr.up, corr.down = len(attempts), len(moved), up, down
-        _refresh_saved(eq, after, [a.pk for a in attempts])
 
-        bank, future, also = False, 0, []
-        if eq.source_id:
-            q = Question.objects.select_for_update().filter(pk=eq.source_id).first()
-            if q and update_bank and q.answer == before.get("answer"):
-                q.answer, q.content, q.explanation = after["answer"], after["content"], after.get("explanation", q.explanation)  # marks are this exam's own
-                q.version += 1
-                q.save(update_fields=["answer", "content", "explanation", "version"])
-                QuestionVersion.objects.create(question=q, version=q.version, edited_by=by, snapshot={
-                    f: getattr(q, f) for f in ("subject_id", "form_level", "topic", "subtopic", "difficulty", "marks", "language", "qtype", "prompt", "content", "answer", "explanation")})
-                bank = True
-            for other in ExamQuestion.objects.filter(source_id=eq.source_id).exclude(pk=eq.pk).select_related("exam"):
-                if other.payload.get("answer") != before.get("answer"):
-                    continue  # that exam already has a different key: leave it alone
-                if other.exam.status in (Exam.DRAFT, Exam.SCHEDULED) and update_bank:
-                    other.payload = {**other.payload, "answer": after["answer"], "content": after["content"],
-                                     "explanation": after.get("explanation", other.payload.get("explanation", ""))}
-                    other.save(update_fields=["payload"])
-                    future += 1
-                elif other.exam.status in (Exam.LIVE, Exam.CLOSED, Exam.PUBLISHED):
-                    also.append({"exam_id": other.exam_id, "exam": other.exam.title, "status": other.exam.status, "exam_question_id": other.pk, "number": other.position})
-        corr.bank_updated = bank
-        corr.save()
+        got = {(q, a): m for q, a, m in answers.all()}
+        bank, future, also = False, set(), []
+        for (eq, before, after), corr in zip(ready, corrs):
+            # a question's own list: the students it moved (with one question, everyone who moved)
+            mine = [m for m in moved if len(ready) == 1 or before.get("marks") != after.get("marks") or had.get((eq.pk, m[0].pk)) != got.get((eq.pk, m[0].pk))]
+            ResultChange.objects.bulk_create([ResultChange(correction=corr, result=res, student=a.student, before=prev, after=snap) for a, res, prev, snap in mine])
+            corr.students, corr.changed = len(attempts), len(mine)
+            corr.up = sum(1 for _, _, b, n in mine if n["percent"] > b["percent"])
+            corr.down = sum(1 for _, _, b, n in mine if n["percent"] < b["percent"])
+            _refresh_saved(eq, after, [a.pk for a in attempts])
+            if eq.source_id:
+                q = Question.objects.select_for_update().filter(pk=eq.source_id).first()
+                if q and update_bank and q.answer == before.get("answer"):
+                    q.answer, q.content, q.explanation = after["answer"], after["content"], after.get("explanation", q.explanation)  # marks are this exam's own
+                    q.version += 1
+                    q.save(update_fields=["answer", "content", "explanation", "version"])
+                    QuestionVersion.objects.create(question=q, version=q.version, edited_by=by, snapshot={
+                        f: getattr(q, f) for f in ("subject_id", "form_level", "topic", "subtopic", "difficulty", "marks", "language", "qtype", "prompt", "content", "answer", "explanation")})
+                    corr.bank_updated = bank = True
+                for other in ExamQuestion.objects.filter(source_id=eq.source_id).exclude(pk=eq.pk).select_related("exam"):
+                    if other.payload.get("answer") != before.get("answer"):
+                        continue  # that exam already has a different key: leave it alone
+                    if other.exam.status in (Exam.DRAFT, Exam.SCHEDULED) and update_bank:
+                        other.payload = {**other.payload, "answer": after["answer"], "content": after["content"],
+                                         "explanation": after.get("explanation", other.payload.get("explanation", ""))}
+                        other.save(update_fields=["payload"])
+                        future.add(other.exam_id)
+                    elif other.exam.status in (Exam.LIVE, Exam.CLOSED, Exam.PUBLISHED):
+                        also.append({"exam_id": other.exam_id, "exam": other.exam.title, "status": other.exam.status, "exam_question_id": other.pk, "number": other.position})
+            corr.save()
 
         listed = sorted(moved, key=lambda m: -abs(m[3]["percent"] - m[2]["percent"]))[:MAX_ROWS]
-        out = {"preview": preview, "correction_id": None if preview else corr.pk, "number": eq.position, "students": len(attempts), "changed": len(moved),
+        numbers = ", ".join(str(r[0].position) for r in ready)
+        out = {"preview": preview, "correction_id": None if preview else corrs[0].pk, "number": ready[0][0].position, "questions": len(ready), "students": len(attempts), "changed": len(moved),
                "unchanged": len(attempts) - len(moved), "up": up, "down": down,
                "pass_gained": sum(1 for _, _, b, n in moved if n["passed"] and not b["passed"]),
                "pass_lost": sum(1 for _, _, b, n in moved if b["passed"] and not n["passed"]),
-               "rows": [_row(a, b, n) for a, _, b, n in listed], "bank_updated": bank, "future_exams_updated": future, "also_in": also,
+               "rows": [_row(a, b, n) for a, _, b, n in listed], "bank_updated": bank, "future_exams_updated": len(future), "also_in": also,
                "visible_now": exam.status == Exam.PUBLISHED}
         if preview:
             transaction.set_rollback(True)  # everything above is undone: the preview changed nothing
             return out
-        audit(by, "exam.correct_question", eq.pk, exam=exam.pk, number=eq.position, reason=reason, students=len(attempts), changed=len(moved), up=up, down=down)
+        for (eq, _, _), corr in zip(ready, corrs):
+            audit(by, "exam.correct_question", eq.pk, exam=exam.pk, number=eq.position, reason=reason, students=len(attempts), changed=corr.changed, up=corr.up, down=corr.down)
         tell = [(a.student_id, a.pk, b["percent"], n["percent"], n["grade"]) for a, _, b, n in moved if exam.status == Exam.PUBLISHED and services.result_visible(a, now)]
-        info = (corr.pk, exam.pk, exam.title, eq.position, len(moved), len(attempts), exam.subject_id, exam.created_by_id, by.pk if by else None)
+        info = (corrs[0].pk, exam.pk, exam.title, numbers if len(ready) > 1 else ready[0][0].position, len(moved), len(attempts), exam.subject_id, exam.created_by_id, by.pk if by else None)
         if notify:
             transaction.on_commit(lambda: _tell(info, tell))
     return out

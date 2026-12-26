@@ -22,6 +22,16 @@ class SettingsPageTests(TestCase):
         got = client.get("/api/settings/").json()
         self.assertEqual({k: got[k] for k in CHANGES}, CHANGES)
 
+    def test_automatic_holiday_dates(self):
+        from datetime import datetime, timezone as tz
+        from unittest import mock
+
+        from .views import festive_now
+        s = SchoolSettings(festive_theme="auto", timezone="Africa/Dar_es_Salaam")
+        for month, day, hour, want in [(11, 30, 12, "off"), (12, 1, 12, "christmas"), (12, 30, 12, "christmas"), (12, 30, 22, "newyear"), (1, 7, 12, "newyear"), (1, 8, 12, "off")]:
+            with mock.patch("django.utils.timezone.now", return_value=datetime(2027, month, day, hour, tzinfo=tz.utc)):
+                self.assertEqual(festive_now(s), want, (month, day, hour))
+
     def test_new_account_uses_school_language(self):
         s = SchoolSettings.load()
         s.default_language = "sw"

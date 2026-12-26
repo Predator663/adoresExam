@@ -33,7 +33,7 @@ class ExamRewardTests(AnalyticsBase):
         kinds = {x["kind"]: x["points"] for x in d["rewards"]["xp"]}
         self.assertEqual(kinds, {"submit": 50, "early": 10, "score": 100, "perfect": 100})  # SRS 5.1
         self.assertEqual(d["rewards"]["xp_total"], 260)
-        self.assertEqual({b["code"] for b in d["rewards"]["badges"]}, {"first_steps", "perfect_score", "steady_pace", "subject_star", "ace_student"})  # 100% is also the top grade (SRS 5.4)
+        self.assertEqual({b["code"] for b in d["rewards"]["badges"]}, {"first_steps", "perfect_score", "steady_pace", "subject_star", "ace_student", "season_regular"})  # 100% is also the top grade (SRS 5.4)
         c.get(f"/api/results/{self.aid}/")  # opening it again pays nothing more
         self.assertEqual(services.total_xp(self.amina), 260)
         self.assertEqual(ExamRewardMark.objects.filter(user=self.amina).count(), 1)
@@ -312,7 +312,7 @@ class LeaderboardTests(AnalyticsBase):
         d = self.client_for(self.amina).get("/api/gamification/leaderboard/").json()
         self.assertEqual([(e["rank"], e["name"], e["xp"]) for e in d["entries"]], [(1, "Neema J.", 70), (2, "Amina T.", 40)])
         self.assertEqual(d["you"]["rank"], 2)
-        self.assertTrue(all(set(e) == {"rank", "name", "xp", "avatar", "level", "is_me"} for e in d["entries"]))
+        self.assertTrue(all(set(e) == {"rank", "name", "xp", "avatar", "level", "is_me", "frame", "title"} for e in d["entries"]))
 
     def test_a_student_can_hide_herself(self):
         self.enable()

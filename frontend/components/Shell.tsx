@@ -1,4 +1,5 @@
 "use client";
+import HolidayButtons from "./HolidayButtons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
@@ -248,6 +249,7 @@ export default function Shell({ children, bare, title }: { children: ReactNode; 
           {side && <button type="button" className="btn icon menu-btn" onClick={() => setDrawer(true)} aria-label={t("open_menu")} aria-expanded={drawer}><Icon n="menu" /></button>}
           <Link href="/" className={`brand ${side ? "top-brand" : ""}`} aria-label={appName}><Logo size={38} /><span className="brand-name">{appName}</span></Link>
           <div className="top-right">
+            <HolidayButtons />
             {online !== null && <span className="pill live" role="status" aria-label={t("online_n", { n: online })}><i className="live-dot" aria-hidden />{online}<span className="live-label"> {t("online_n", { n: online }).replace(String(online), "").trim()}</span></span>}
             <button type="button" className="btn icon ghost a11y-btn" onClick={() => setPanel(true)} aria-label={t("accessibility")} title={t("accessibility")}><Icon n="access" /></button>
             <Link href="/notifications/" className="btn icon ghost bell" aria-label={`${t("notifications")}${unread ? `: ${unread}` : ""}`}><Icon n="bell" />{unread > 0 && <b className="badge-dot">{unread > 9 ? "9+" : unread}</b>}</Link>

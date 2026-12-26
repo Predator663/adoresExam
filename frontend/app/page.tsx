@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import DailyCard from "@/components/daily";
 import { InviteSection } from "@/components/TournamentInvites";
 import { Frame, GoalCard } from "@/components/personal";
@@ -70,6 +71,7 @@ function SideSkeleton() {
 }
 
 function StudentHome() {
+  const router = useRouter();
   const { user, t, lang } = useSession();
   const uid = user?.id ?? 0;
   const exams = useSwr<ExamCard[]>(`home:exams:${uid}`, () => api<ExamCard[]>("/student/exams/"), { age: ageCards });
@@ -150,7 +152,7 @@ function StudentHome() {
       </div>
 
       <aside className="sx-side ux-side">
-        <DailyCard onStart={() => { window.location.assign("/practice/"); }} />
+        <DailyCard onStart={() => { router.push("/practice/"); }} />
         <GoalCard prof={s?.profile} subjects={ana.data?.subjects} />
 
         {fresh.length > 0 && (
@@ -222,6 +224,7 @@ function StudentHome() {
 }
 
 export default function Home() {
+  const router = useRouter();
   const { user, t } = useSession();
   useEffect(() => { if (user && user.role !== "student") location.replace("/staff/"); }, [user]);
   return (

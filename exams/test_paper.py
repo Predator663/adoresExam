@@ -80,11 +80,11 @@ class PaperTests(Base):
         self.assertEqual(len(d["questions"]), 2)
         again = self.api.post("/api/paper/scan/", {"code": code}, format="json").json()
         self.assertTrue(again["sheet"]["already_scanned"])  # the same sheet scanned twice: the screen warns
-        rows = self.api.get(f"/api/exams/not-submitted/?exam={self.exam.pk}&status=none,writing,auto,submitted").json()["rows"]
-        row = next(x for x in rows if x["id"] == self.amina.pk)
-        self.assertEqual((row["status"], row["paper"]), ("submitted", True))
-        zrow = next(x for x in rows if x["id"] == self.zawadi.pk)
-        self.assertEqual(zrow["status"], "none")
+        report = self.api.get(f"/api/exams/not-submitted/?exam={self.exam.pk}&status=none,writing,auto").json()
+        ids = [x["id"] for x in report["rows"]]  # her paper is in, so she is no longer on the "not submitted" list
+        self.assertNotIn(self.amina.pk, ids)
+        self.assertIn(self.zawadi.pk, ids)
+        self.assertEqual(report["summary"]["submitted"], 1)
 
     def test_an_unknown_code(self):
         self.assertEqual(self.api.post("/api/paper/scan/", {"code": "NOPE2222"}, format="json").status_code, 404)

@@ -82,13 +82,13 @@ class QuestionBankScopeTests(TestCase):
             subject=subject, created_by=user, status=status, qtype="mcq_single", prompt="p",
             content={"options": [{"id": "a", "text": "x"}, {"id": "b", "text": "y"}]}, answer={"correct": "a"})
 
-    def client(self, user):
+    def as_user(self, user):  # not "client": Django's TestCase sets self.client itself
         c = self.APIClient()
         c.credentials(HTTP_AUTHORIZATION="Token " + self.Token.objects.get_or_create(user=user)[0].key)
         return c
 
     def ids(self, user, qs=""):
-        return {r["id"] for r in self.client(user).get("/api/questions/" + qs).json()}
+        return {r["id"] for r in self.as_user(user).get("/api/questions/" + qs).json()}
 
     def test_teacher_sees_only_assigned_subjects(self):
         self.assertNotIn(self.eng_q.pk, self.ids(self.ann))
@@ -101,7 +101,7 @@ class QuestionBankScopeTests(TestCase):
         self.assertEqual(self.ids(self.ben), {self.ben_q.pk, self.ben_draft.pk, self.eng_q.pk})
 
     def test_only_the_author_can_edit_delete_or_submit(self):
-        c = self.client(self.ann)
+        c = self.as_user(self.ann)
         self.assertEqual(c.patch(f"/api/questions/{self.ben_q.pk}/", {"marks": 5}, format="json").status_code, 404)  # not even visible to her
         self.assertEqual(c.delete(f"/api/questions/{self.ben_q.pk}/").status_code, 404)
         self.assertEqual(c.post(f"/api/questions/{self.ben_q.pk}/submit/", {}, format="json").status_code, 404)
@@ -110,11 +110,11 @@ class QuestionBankScopeTests(TestCase):
         self.assertEqual(c.get(f"/api/questions/{self.eng_q.pk}/").status_code, 404)  # not her subject
 
     def test_can_edit_flag_drives_the_buttons(self):
-        rows = {r["id"]: r for r in self.client(self.ann).get("/api/questions/").json()}
+        rows = {r["id"]: r for r in self.as_user(self.ann).get("/api/questions/").json()}
         self.assertTrue(rows[self.ann_q.pk]["can_edit"] and rows[self.ann_q.pk]["is_mine"])
         self.assertNotIn(self.ben_q.pk, rows)  # a colleague's question is not in her list at all
         self.assertEqual(rows[self.ann_q.pk]["created_by_name"], "Ann")
 
     def test_admin_keeps_full_control(self):
         self.assertTrue({self.eng_q.pk, self.ben_draft.pk} <= self.ids(self.admin))
-        self.assertEqual(self.client(self.admin).patch(f"/api/questions/{self.ben_q.pk}/", {"marks": 2}, format="json").status_code, 200)
+        self.assertEqual(self.as_user(self.admin).patch(f"/api/questions/{self.ben_q.pk}/", {"marks": 2}, format="json").status_code, 200)

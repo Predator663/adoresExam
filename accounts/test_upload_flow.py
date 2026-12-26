@@ -88,7 +88,7 @@ class UploadFlowTests(AnalyticsBase):
         old = self.a.get(f"{BASE}/template/").content.decode().splitlines()[0]
         self.assertTrue(old.startswith("First Name,Last Name,Index Number,Class Or Form,Stream,Parent Name"))
         one = self.a.get(f"{BASE}/template/?class={self.cls_a.pk}&parents=0").content.decode().splitlines()[0]
-        self.assertEqual(one, "First Name,Last Name,Index Number")
+        self.assertEqual(one, "First Name,Last Name,Index Number,Gender")
         x = self.a.get(f"{BASE}/template/?parents=1&format=xlsx")
         self.assertEqual(x.status_code, 200)
         wb = load_workbook(io.BytesIO(x.content))
@@ -136,7 +136,7 @@ class ClassSpellingTests(AnalyticsBase):
     def test_one_class_written_in_different_ways_is_still_one_class(self):
         c = SchoolClass.objects.create(name="Form 3A", stream="", form_level=3)
         a = self.client_for(self.admin)
-        text = "First name,Last name,Index number,Class,Stream\nA,B,S1,Form 3,A\nC,D,S2,form 3a,\nE,F,S3,FORM 3 A,\n"
+        text = "First name,Last name,Index number,Class,Stream\nA,B,U1,Form 3,A\nC,D,U2,form 3a,\nE,F,U3,FORM 3 A,\n"
         r = a.post(f"{BASE}/validate/", {"file": csv_file(text)}, format="multipart").json()
         self.assertEqual((r["valid_rows"], r["new_classes"]), (3, []))
         self.assertEqual([x["count"] for x in r["by_class"]], [3])

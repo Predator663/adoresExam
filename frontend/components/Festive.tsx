@@ -2,6 +2,8 @@
 /** School-wide holiday theme (Staff > Settings). Never drawn on exam screens. */
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import Gifts from "./Gifts";
+import HolidayButtons from "./HolidayButtons";
 import { api } from "@/lib/api";
 import { isProctoring } from "@/lib/proctor";
 import { useSession } from "@/lib/session";
@@ -10,10 +12,7 @@ import "./festive.css";
 
 type Mode = "christmas" | "newyear";
 const COLORS = ["#ffd166", "#ff5d5d", "#4ade80", "#7dd3fc", "#ffffff"];
-const WISHES: Record<Mode, string[]> = {
-  christmas: ["{n}, may your Christmas be as bright as your mind.", "{n}, you worked hard this year. Rest, laugh and enjoy every moment.", "{n}, may your home be full of peace, good food and people who love you.", "{n}, the best gift this school has is a student like you."],
-  newyear: ["{n}, {y} is a clean page. Write something brave on it.", "{n}, may every subject you found hard become your strength in {y}.", "{n}, small steps every day will take you very far in {y}.", "{n}, we believe in you. Make {y} your year."],
-};
+
 const still = () => document.documentElement.classList.contains("reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** One canvas engine: "sky" = 3D snow or fireworks plus tap bursts; "tree" = rotating 3D light tree / globe. */
@@ -73,8 +72,6 @@ export default function Festive() {
   const path = usePathname() || "";
   const [mode, setMode] = useState<Mode | null>(null);
   const [open, setOpen] = useState(false);
-  const [opened, setOpened] = useState<number[]>([]);
-  const [wish, setWish] = useState("");
   const exam = path.startsWith("/exam") || isProctoring();
   const student = user?.role === "student";
   const active = exam ? null : mode;
@@ -84,50 +81,39 @@ export default function Festive() {
     load(); const id = setInterval(load, 60000); return () => clearInterval(id);
   }, [path]);
   useEffect(() => {
+    const show = () => setOpen(true);
+    addEventListener("fx:gifts", show); return () => removeEventListener("fx:gifts", show);
+  }, []);
+  useEffect(() => {
     const h = document.documentElement;
+    if (active) h.dataset.holiday = active; else delete h.dataset.holiday;
     if (active && student) h.dataset.festive = active; else delete h.dataset.festive;
     if (!active) setOpen(false);
     else if (student) {
       const key = `fx:${active}:${user!.id}:${new Date().toDateString()}`;
-      try { if (!localStorage.getItem(key)) { localStorage.setItem(key, "1"); setOpened([]); setWish(""); setOpen(true); } } catch { /* no storage */ }
+      try { if (!localStorage.getItem(key)) { localStorage.setItem(key, "1"); setOpen(true); } } catch { /* no storage */ }
     }
   }, [active, student, user?.id]);
 
-  if (!active) return <MusicBar mode={null} />;
   const now = new Date(), year = now.getFullYear() + (now.getMonth() > 5 ? 1 : 0);
   const days = Math.ceil((new Date(year, 0, 1).getTime() - now.getTime()) / 86400000);
   const name = user?.first_name || "friend";
   const title = active === "christmas" ? "Merry Christmas" : `Happy New Year ${year}`;
-  const unwrap = (i: number) => {
-    setOpened((o) => [...o, i]);
-    setWish(WISHES[active][((user?.id || 0) + i + now.getDate()) % 4].replace("{n}", name).replaceAll("{y}", String(year)));
-  };
-  const musicButton = <button onClick={() => window.dispatchEvent(new Event("fx:music"))}>♫ Music</button>;
   return (
     <>
-      <Scene mode={active} />
-      <MusicBar mode={active} />
-      {open ? (
+      {active && !open && <Scene mode={active} />}
+      <MusicBar mode={mode} hold={exam} />
+      {active && open && (
         <div className="fx-stage" role="dialog" aria-label={title}>
+          <button type="button" className="fx-close" aria-label="Close" onClick={() => setOpen(false)}>✕</button>
           <Scene mode={active} tree />
           <h2 className="fx-title">{title}, {name}!</h2>
           {active === "newyear" && now.getMonth() > 5 && <p>{days} {days === 1 ? "day" : "days"} to {year}</p>}
-          <div className="fx-gifts">
-            {["#dc2626", "#16a34a", "#7c3aed"].map((col, i) => (
-              <button key={col} className={`fx-box ${opened.includes(i) ? "open" : ""}`} style={{ ["--c" as string]: col }} aria-label={`Open gift ${i + 1}`} disabled={opened.includes(i)} onClick={() => unwrap(i)}>
-                {["rotateY(0deg)", "rotateY(90deg)", "rotateY(180deg)", "rotateY(270deg)", "rotateX(90deg)", "rotateX(-90deg)"].map((r) => <i key={r} style={{ transform: `${r} translateZ(32px)` }} />)}
-              </button>
-            ))}
-          </div>
-          <p key={wish} className="fx-wish" aria-live="polite">{wish || "Tap a gift to open your wish."}</p>
-          <div style={{ display: "flex", gap: 8 }}><span className="fx-dock" style={{ position: "static" }}>{musicButton}<button onClick={() => setOpen(false)}>Continue</button></span></div>
-        </div>
-      ) : (
-        <div className="fx-dock">
-          {user && <button onClick={() => { setOpened([]); setWish(""); setOpen(true); }}>🎁 My gifts</button>}
-          {musicButton}
+          <Gifts mode={active} name={name} klass={user?.class} year={year} />
+          <button type="button" className="fx-pill" onClick={() => window.dispatchEvent(new Event("fx:music"))}>♫ Music</button>
         </div>
       )}
+      {active && !user && !open && <div className="fx-guest"><HolidayButtons /></div>}
     </>
   );
 }
