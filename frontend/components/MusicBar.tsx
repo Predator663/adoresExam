@@ -98,12 +98,14 @@ export default function MusicBar({ mode, hold }: { mode: Mode | null; hold: bool
 
   if (!visible) return null;
   const list = PLAYLISTS[mode!];
+  const seconds = audio.current?.duration || 0;
+  const clock = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
   return (
     <div className={`fx-player ${playing ? "on" : ""}`} role="region" aria-label="Music player">
       <input type="range" min={0} max={1000} value={Math.round(done * 1000)} aria-label="Song position" style={{ ["--p" as string]: `${done * 100}%` }}
         onChange={(e) => { const a = el(); if (a.duration) a.currentTime = (+e.target.value / 1000) * a.duration; }} />
       <span className="fx-disc" aria-hidden>{mode === "christmas" ? "🎄" : "🎆"}</span>
-      <span className="fx-song"><b>{list[index]?.title}</b><small><span className="fx-eq" aria-hidden><i /><i /><i /><i /></span>{index + 1} / {list.length}</small></span>
+      <span className="fx-song"><b>{list[index]?.title}</b><small><span className="fx-eq" aria-hidden><i /><i /><i /><i /></span>{index + 1} / {list.length} · {clock(done * seconds)} / {clock(seconds)}</small></span>
       <button className="x" aria-label="Shuffle" aria-pressed={shuffle} onClick={() => setShuffle(!shuffle)}><Ic d="shuffle" /></button>
       <button aria-label="Previous song" onClick={() => next(-1)}><Ic d="prev" /></button>
       <button className="main" aria-label={playing ? "Pause" : "Play"} onClick={toggle}><Ic d={playing ? "pause" : "play"} /></button>

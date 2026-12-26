@@ -23,7 +23,15 @@ export const PLAYLISTS = {
 };
 
 const SEMI: Record<string, number> = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
-const RATE = 22050;
+const RATE = 16000;
+export const MIN_SECONDS = 120;
+/** Each verse gets the next sound, so a two-minute song keeps changing. [octave, then the level of each overtone: below, main, 2x, 3x, 4x] */
+const VOICES = [
+  { octave: 0, mix: [0.08, 0.32, 0.1, 0.05, 0], decay: 0.45 },  // bells
+  { octave: 1, mix: [0, 0.24, 0.02, 0, 0.07], decay: 0.3 },     // music box
+  { octave: 0, mix: [0.14, 0.26, 0.04, 0.09, 0], decay: 1.1 },  // warm organ
+  { octave: -1, mix: [0.05, 0.3, 0.16, 0.06, 0.04], decay: 0.6 },  // low chimes
+];
 
 export function toWav(song: Song): Blob {
   const notes = song.notes.split(" ").map((t) => {
@@ -31,22 +39,41 @@ export function toWav(song: Song): Blob {
     const semi = SEMI[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + 12 * (+m[3] - 4);
     return { f: 440 * 2 ** (semi / 12), n: Math.round((+(m[4] || 1) * 60 / song.bpm) * RATE) };
   });
-  const length = notes.reduce((a, x) => a + x.n, RATE);
-  const view = new DataView(new ArrayBuffer(44 + length * 2)), data = new Float32Array(length);
-  let at = 0;
-  for (const { f, n } of notes) {
-    const w = (2 * Math.PI * f) / RATE;
-    for (let i = 0; i < n + RATE / 3 && at + i < length; i++) {  // the bell rings a little into the next note
-      const env = Math.min(1, i / 200) * Math.exp(-i / (RATE * 0.45)) * Math.min(1, (n + RATE / 3 - i) / 600);
-      data[at + i] += env * (0.32 * Math.sin(w * i) + 0.1 * Math.sin(2 * w * i) + 0.05 * Math.sin(3 * w * i) + 0.09 * Math.sin(0.5 * w * i));
+  const verse = notes.reduce((a, x) => a + x.n, 0), breath = RATE / 2;
+  const verses = Math.ceil((MIN_SECONDS * RATE) / (verse + breath));
+  const length = verses * (verse + breath) + RATE;
+  const data = new Float32Array(length);
+  const made = new Map<string, Float32Array>();  // each different note is calculated once, then copied: fast on small phones
+  const tone = (f: number, n: number, v: number) => {
+    const key = `${f}:${n}:${v}`;
+    let t = made.get(key);
+    if (!t) {
+      const { mix, decay, octave } = VOICES[v], w = (2 * Math.PI * f * 2 ** octave) / RATE, size = n + Math.round(RATE / 3);
+      t = new Float32Array(size);
+      for (let i = 0; i < size; i++) {
+        const env = Math.min(1, i / 150) * Math.exp(-i / (RATE * decay)) * Math.min(1, (size - i) / 450);
+        t[i] = env * (mix[0] * Math.sin(0.5 * w * i) + mix[1] * Math.sin(w * i) + mix[2] * Math.sin(2 * w * i) + mix[3] * Math.sin(3 * w * i) + mix[4] * Math.sin(4 * w * i));
+      }
+      made.set(key, t);
     }
-    at += n;
+    return t;
+  };
+  let at = 0;
+  for (let verseNo = 0; verseNo < verses; verseNo++) {
+    for (const { f, n } of notes) {
+      const t = tone(f, n, verseNo % VOICES.length);
+      for (let i = 0; i < t.length && at + i < length; i++) data[at + i] += t[i];
+      at += n;
+    }
+    at += breath;
   }
+  const view = new DataView(new ArrayBuffer(44 + length * 2));
   const text = (o: number, t: string) => [...t].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
   text(0, "RIFF"); view.setUint32(4, 36 + length * 2, true); text(8, "WAVEfmt ");
   view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
   view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
   text(36, "data"); view.setUint32(40, length * 2, true);
-  for (let i = 0; i < length; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, data[i])) * 32767, true);
+  const pcm = new Int16Array(view.buffer, 44);  // every phone and browser in use is little-endian
+  for (let i = 0; i < length; i++) pcm[i] = Math.max(-1, Math.min(1, data[i])) * 32767;
   return new Blob([view.buffer], { type: "audio/wav" });
 }
